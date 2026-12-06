@@ -165,8 +165,9 @@ class Aplicacao:
         cabecalho(self.quadro, "Agente Inteligente Local", "Inteligência aplicada a bancos de dados")
         self.estado = tk.StringVar(value="Pronto para editar")
         self.botoes = []
-        self.banco = os.getenv("MYSQL_DATABASE", "agente_experimental")
+        # Carrega o .env antes de ler os parâmetros exibidos na sessão.
         self.modelo = OllamaConfig.from_environment().model or "Não configurado"
+        self.banco = os.getenv("MYSQL_DATABASE", "agente_experimental")
         self.conexao = tk.StringVar(value="Não verificada")
         self.centro = ttk.Frame(self.quadro)
         self.centro.pack(fill="both", expand=True)
