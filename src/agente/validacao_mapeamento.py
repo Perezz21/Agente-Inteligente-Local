@@ -163,6 +163,20 @@ def resolver_mapeamento(candidato: dict, requisicao: dict, estrutura: dict, *, n
     if len(selecionados) != len(requisicao["campos"]):
         raise ValueError("Quantidade de campos interpretados difere da requisição.")
 
+    # O contrato já declara a agregação (por exemplo MAX de medicoes.vazao_m3_s).
+    # Se o modelo associou o campo à mesma coluna sem a função, e nenhum outro
+    # campo atende essa agregação, aplique a função declarada. Só há troca
+    # quando existe uma única projeção simples daquela coluna.
+    atuais = {p.casefold() for p in projecoes}
+    for funcao_declarada, coluna_declarada in sorted(agregacoes):
+        if f"{funcao_declarada}({coluna_declarada})".casefold() in atuais:
+            continue
+        simples = [i for i, p in enumerate(projecoes) if p.casefold() == coluna_declarada]
+        if len(simples) == 1:
+            indice = simples[0]
+            projecoes[indice] = f"{funcao_declarada}({projecoes[indice]})"
+            atuais = {p.casefold() for p in projecoes}
+
     pedidos = requisicao.get("filtros", {})
     pendentes = set(pedidos)
     filtros = []

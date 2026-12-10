@@ -90,6 +90,113 @@ def _remover_where_true_redundante(
     )
 
 
+_COMPARACOES = {exp.EQ: "=", exp.NEQ: "!=", exp.GT: ">", exp.GTE: ">=",
+                exp.LT: "<", exp.LTE: "<="}
+
+
+def _coluna_e_operador(condicao: exp.Expression) -> tuple[exp.Column, str] | None:
+    """Coluna e operador de uma comparação simples, incluindo YEAR(coluna) = valor."""
+    operador = next((simbolo for classe, simbolo in _COMPARACOES.items()
+                     if isinstance(condicao, classe)), None)
+    if operador is None:
+        return None
+    esquerda = condicao.this
+    if (isinstance(esquerda, exp.Func) and esquerda.sql_name().upper() == "YEAR"
+            and operador == "="):
+        coluna = esquerda.this
+        if isinstance(coluna, exp.TsOrDsToDate):
+            coluna = coluna.this
+        operador = "ANO_IGUAL"
+    else:
+        coluna = esquerda
+    if not isinstance(coluna, exp.Column) or not coluna.table:
+        return None
+    return coluna, operador
+
+
+def _coluna_com_valor_literal(condicao: exp.Expression, aliases: dict) -> str | None:
+    """Nome tabela.coluna de um filtro cujo valor foi escrito na própria consulta."""
+    if not isinstance(condicao.args.get("expression"), exp.Literal):
+        return None
+    encontrado = _coluna_e_operador(condicao)
+    if encontrado is None:
+        return None
+    coluna = encontrado[0]
+    tabela = aliases.get(coluna.table.casefold(), coluna.table)
+    return f"{tabela}.{coluna.name}"
+
+
+def _valor_do_literal(literal: exp.Literal) -> Any:
+    if literal.is_string:
+        return literal.this
+    try:
+        return int(literal.this)
+    except ValueError:
+        return float(literal.this)
+
+
+def _parametrizar_valores_de_filtros(
+    consulta: str, parametros: list, interpretacao: dict
+) -> tuple[str, list]:
+    """Troca por %s um valor escrito na consulta que repete um filtro aprovado.
+
+    Só age quando coluna, operador, tipo e valor coincidem exatamente com um
+    filtro da interpretação, e o WHERE é uma conjunção de comparações simples.
+    Em qualquer outra situação devolve a consulta sem alteração. O resultado
+    passa integralmente pelo validador SQL.
+    """
+    filtros = interpretacao.get("filtros") or []
+    if not filtros or "?" in consulta:
+        return consulta, parametros
+    try:
+        arvore = sqlglot.parse_one(consulta.strip().rstrip(";").replace("%s", "?"), read="mysql")
+    except Exception:
+        return consulta, parametros
+    where = arvore.args.get("where") if isinstance(arvore, exp.Select) else None
+    if where is None:
+        return consulta, parametros
+    marcadores = list(arvore.find_all(exp.Placeholder))
+    if any(not m.find_ancestor(exp.Where) for m in marcadores) or len(marcadores) != len(parametros):
+        return consulta, parametros
+
+    condicoes, pendentes = [], [where.this]
+    while pendentes:
+        atual = pendentes.pop(0)
+        if isinstance(atual, exp.And):
+            pendentes[:0] = [atual.this, atual.expression]
+        else:
+            condicoes.append(atual)
+
+    esperados = [(f["campo"].casefold(), f["operador"], f["valor"]) for f in filtros
+                 if isinstance(f, dict) and isinstance(f.get("campo"), str)]
+    restantes = list(parametros)
+    novos, alterou = [], False
+    for condicao in condicoes:
+        direita = condicao.args.get("expression")
+        if isinstance(direita, exp.Placeholder):
+            if not restantes:
+                return consulta, parametros
+            novos.append(restantes.pop(0))
+            continue
+        encontrado = _coluna_e_operador(condicao)
+        if not isinstance(direita, exp.Literal) or encontrado is None:
+            return consulta, parametros
+        coluna, operador = encontrado
+        valor = _valor_do_literal(direita)
+        chave = (f"{coluna.table}.{coluna.name}".casefold(), operador)
+        correspondente = next((e for e in esperados if (e[0], e[1]) == chave
+                               and type(e[2]) is type(valor) and e[2] == valor), None)
+        if correspondente is None:
+            return consulta, parametros
+        esperados.remove(correspondente)
+        direita.replace(exp.Placeholder())
+        novos.append(valor)
+        alterou = True
+    if not alterou or restantes:
+        return consulta, parametros
+    return arvore.sql(dialect="mysql").replace("?", "%s"), novos
+
+
 class SQLGenerationError(RuntimeError):
     """Falha com indicadores da última tentativa, sem dados nos indicadores."""
 
@@ -158,6 +265,9 @@ class SQLGenerator:
                     )
 
                 consulta = _remover_where_true_redundante(
+                    consulta, parametros, interpretacao
+                )
+                consulta, parametros = _parametrizar_valores_de_filtros(
                     consulta, parametros, interpretacao
                 )
 
@@ -647,6 +757,15 @@ ESTRUTURA DO BANCO:
             filtros_encontrados = []
         else:
             condicoes = separar_condicoes(where.this)
+
+            for condicao in condicoes:
+                coluna_literal = _coluna_com_valor_literal(condicao, aliases)
+                if coluna_literal is not None:
+                    raise SQLGenerationError(
+                        f"O filtro em {coluna_literal} tem o valor escrito "
+                        "diretamente na consulta. Use %s no lugar do valor e "
+                        "envie o valor na lista parametros, na mesma ordem."
+                    )
 
             if len(condicoes) != len(parametros):
                 raise SQLGenerationError(
