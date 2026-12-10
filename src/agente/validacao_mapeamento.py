@@ -11,6 +11,50 @@ _PROJECAO = re.compile(
     rf"(?:(?P<funcao>AVG|SUM|MIN|MAX|COUNT)\(\s*)?"
     rf"(?P<coluna>(?:{_NOME}\.)?{_NOME})(?(funcao)\s*\))", re.IGNORECASE,
 )
+# Tipos do MySQL (COLUMN_TYPE) que só guardam números.
+_TIPO_NUMERICO = re.compile(
+    r"\s*(tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|dec|fixed|"
+    r"float|double|real|bit|bool|boolean)\b", re.IGNORECASE,
+)
+
+
+def _parece_numero(texto: str) -> bool:
+    try:
+        float(texto.strip().replace(",", "."))
+    except ValueError:
+        return False
+    return True
+
+
+def _validar_tipo_do_filtro(chave, coluna, valor, operador, tabelas, chaves):
+    """Recusa texto não numérico comparado com coluna numérica.
+
+    Exemplo genérico: o nome de uma cidade ligado à chave estrangeira cidade_id.
+    O MySQL converteria o texto para 0 e a consulta voltaria vazia ou errada,
+    sem erro. O tipo vem do catálogo lido do banco; sem tipo, nada é checado.
+    """
+    if not isinstance(valor, str) or operador == "ANO_IGUAL" or _parece_numero(valor):
+        return
+    tabela, nome = coluna.split(".")
+    tipo = next((c.get("tipo") for t, d in tabelas.items() if t.casefold() == tabela.casefold()
+                 for c in d["colunas"] if c["nome"].casefold() == nome.casefold()), None)
+    if not isinstance(tipo, str) or not _TIPO_NUMERICO.match(tipo):
+        return
+    destino = next((r["destino"] for componentes in chaves.values() for r in componentes
+                    if r["origem"].casefold() == coluna.casefold()), None)
+    if destino is not None:
+        tabela_destino = destino.split(".")[0]
+        raise ValueError(
+            f"O valor do filtro {chave!r} é texto, mas {coluna} é numérica ({tipo}), "
+            f"chave estrangeira para {destino}. Use uma coluna de texto de {tabela_destino} "
+            f"e inclua a relação {coluna} -> {destino}."
+        )
+    raise ValueError(
+        f"O valor do filtro {chave!r} é texto, mas {coluna} é numérica ({tipo}). "
+        "Use uma coluna de texto que descreva esse valor."
+    )
+
+
 _TERMOS_ID = {"id", "identificador", "identificacao", "chave", "numero", "codigo",
               "identifier", "key", "number", "code"}
 
@@ -66,7 +110,8 @@ def resolver_mapeamento(candidato: dict, requisicao: dict, estrutura: dict, *, n
                     contexto.update(origens)
 
     vizinhas = defaultdict(set)
-    for componentes in chaves_do_catalogo(estrutura).values():
+    chaves_catalogo = chaves_do_catalogo(estrutura)
+    for componentes in chaves_catalogo.values():
         a, b = (componentes[0][lado].split(".")[0].casefold() for lado in ("origem", "destino"))
         vizinhas[a].add(b)
         vizinhas[b].add(a)
@@ -194,6 +239,7 @@ def resolver_mapeamento(candidato: dict, requisicao: dict, estrutura: dict, *, n
         if type(valor) is not type(pedidos[chave]) or valor != pedidos[chave]:
             raise ValueError(f"Valor ou tipo alterado no filtro {chave!r}.")
         coluna = resolver(filtro.get("campo"), chave)
+        _validar_tipo_do_filtro(chave, coluna, valor, filtro["operador"], tabelas, chaves_catalogo)
         filtros.append({**filtro, "campo": coluna})
         necessarias.add(coluna.split(".")[0].casefold())
         pendentes.remove(chave)

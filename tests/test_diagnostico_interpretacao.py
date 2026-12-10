@@ -67,9 +67,9 @@ class TesteMensagemJoinDivergente(unittest.TestCase):
             planejar_relacoes(NECESSARIAS, propostas, ESTRUTURA, REQUISICAO)
         mensagem = str(ctx.exception)
         self.assertTrue(mensagem.startswith("JOIN adicional ou divergente do caminho solicitado."))
-        self.assertIn("locais.cidade_sede_id -> cidades.id", mensagem.split("pedem somente")[0])
-        self.assertIn("eventos.cidade_id -> cidades.id", mensagem.split("pedem somente")[1])
-        self.assertIn("eventos.local_id -> locais.id", mensagem.split("pedem somente")[1])
+        self.assertIn("locais.cidade_sede_id -> cidades.id", mensagem.split("o caminho seria")[0])
+        self.assertIn("eventos.cidade_id -> cidades.id", mensagem.split("o caminho seria")[1])
+        self.assertIn("eventos.local_id -> locais.id", mensagem.split("o caminho seria")[1])
 
     def test_caminho_correto_continua_aceito(self):
         propostas = [

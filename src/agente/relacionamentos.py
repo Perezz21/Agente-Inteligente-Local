@@ -211,16 +211,59 @@ def _plano_com_intermediarias(inicio, necessarias, extremos, chaves, papeis, per
     return plano if comprovado else set()
 
 
+def _completar_relacoes_por_tabela(propostas: list, chaves: dict) -> list:
+    """Completa uma relação escrita só com nomes de tabela ("a" -> "b").
+
+    Só completa quando existe exatamente uma chave estrangeira entre as duas
+    tabelas, porque aí não há escolha de papel a fazer. Com várias chaves, a
+    escolha é do pedido; a mensagem lista as opções no formato do catálogo.
+    """
+    completas = []
+    for par in propostas:
+        if not isinstance(par, dict) or not all(isinstance(par.get(k), str) for k in ("origem", "destino")):
+            raise ValueError("Relacionamento sem origem ou destino qualificado.")
+        if "." in par["origem"] and "." in par["destino"]:
+            completas.append(par)
+            continue
+        ta, tb = (par[k].split(".")[0].strip().casefold() for k in ("origem", "destino"))
+        opcoes = []
+        for componentes in chaves.values():
+            a, b = (componentes[0][k].split(".")[0].casefold() for k in ("origem", "destino"))
+            if {a, b} == {ta, tb} and a != b:
+                opcoes.append(componentes)
+        if len(opcoes) == 1:
+            completas.extend({"origem": r["origem"], "destino": r["destino"]} for r in opcoes[0])
+            continue
+        if not opcoes:
+            raise ValueError(
+                f"Relacionamento inexistente no esquema: {par['origem']} -> {par['destino']}. "
+                "Use chaves estrangeiras do catálogo no formato tabela.coluna -> tabela.coluna."
+            )
+        listadas = sorted(f"{r['origem']} -> {r['destino']}" for c in opcoes for r in c)
+        raise ValueError(
+            f"Relacionamento {par['origem']} -> {par['destino']} sem a coluna, e há mais de uma "
+            "chave estrangeira entre essas tabelas. Opções do catálogo: " + "; ".join(listadas) + "."
+        )
+    return completas
+
+
 def planejar_relacoes(necessarias: set[str], propostas: list, estrutura: dict, requisicao: dict):
     """Liga campos, filtros e entidade. Uma proposta do LLM sozinha não desfaz empates."""
     chaves = chaves_do_catalogo(estrutura)
     declarados = set()
+    propostas = _completar_relacoes_por_tabela(propostas, chaves)
     for par in propostas:
-        if not isinstance(par, dict) or not all(isinstance(par.get(k), str) for k in ("origem", "destino")):
-            raise ValueError("Relacionamento sem origem ou destino qualificado.")
         declarados.add(par_colunas(par["origem"], par["destino"]))
-    if declarados - set().union(*chaves):
-        raise ValueError("Relacionamento inexistente no esquema.")
+    inexistentes = declarados - set().union(*chaves)
+    if inexistentes:
+        citados = sorted(
+            f"{p['origem']} -> {p['destino']}" for p in propostas
+            if par_colunas(p["origem"], p["destino"]) in inexistentes
+        )
+        raise ValueError(
+            "Relacionamento inexistente no esquema: " + "; ".join(dict.fromkeys(citados))
+            + ". Use chaves estrangeiras do catálogo no formato tabela.coluna -> tabela.coluna."
+        )
 
     termos = [*requisicao["campos"], *requisicao.get("filtros", {})]
     termos.extend(requisicao.get("agrupamento", []))
@@ -317,8 +360,9 @@ def planejar_relacoes(necessarias: set[str], propostas: list, estrutura: dict, r
         raise ValueError(
             "JOIN adicional ou divergente do caminho solicitado. "
             f"Relação fora do caminho planejado: {'; '.join(dict.fromkeys(extras))}. "
-            "Os campos e filtros pedem somente: "
-            f"{'; '.join(esperado) or 'nenhuma relação'}."
+            "Com as colunas de campos e filtros desta resposta, o caminho seria: "
+            f"{'; '.join(esperado) or 'nenhuma relação'}. Confira antes se cada filtro "
+            "está na coluna certa."
         )
     for chave in usadas:
         if chave & declarados and not chave <= declarados:
