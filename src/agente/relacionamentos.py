@@ -303,8 +303,23 @@ def planejar_relacoes(necessarias: set[str], propostas: list, estrutura: dict, r
         ):
             raise ValueError(f"Caminho ambíguo entre {inicio} e {fim}. Especifique o papel ou a coluna da FK.")
         usadas.update(caminho)
-    if declarados - set().union(*usadas):
-        raise ValueError("JOIN adicional ou divergente do caminho solicitado.")
+    sobrando = declarados - set().union(*usadas)
+    if sobrando:
+        # Cite só nomes do catálogo (nunca valores), para que a nova tentativa
+        # saiba qual relação retirar e qual caminho os campos e filtros exigem.
+        extras = sorted(
+            f"{p['origem']} -> {p['destino']}" for p in propostas
+            if par_colunas(p["origem"], p["destino"]) in sobrando
+        )
+        esperado = sorted(
+            f"{r['origem']} -> {r['destino']}" for ch in usadas for r in chaves[ch]
+        )
+        raise ValueError(
+            "JOIN adicional ou divergente do caminho solicitado. "
+            f"Relação fora do caminho planejado: {'; '.join(dict.fromkeys(extras))}. "
+            "Os campos e filtros pedem somente: "
+            f"{'; '.join(esperado) or 'nenhuma relação'}."
+        )
     for chave in usadas:
         if chave & declarados and not chave <= declarados:
             raise ValueError("Chave estrangeira composta incompleta na interpretação.")

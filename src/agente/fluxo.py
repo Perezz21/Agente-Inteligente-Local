@@ -1,6 +1,7 @@
 """Fluxo reutilizável do agente: interpretação, SQL e consulta MySQL."""
 
 import json
+import os
 from time import perf_counter
 
 from jsonschema import Draft202012Validator
@@ -42,6 +43,21 @@ def montar_prompt_classificacao(requisicao: dict) -> str:
         "REQUISICAO:\n"
         + json.dumps(requisicao, ensure_ascii=False, separators=(",", ":"))
     )
+
+
+def _depurar_interpretacao(tentativa: int, conteudo: Any, motivo: str) -> None:
+    """Com AGENTE_DEPURAR_SQL=1, mostra no terminal por que a tentativa foi recusada.
+
+    A resposta do modelo pode conter valores dos filtros. Por isso só aparece
+    quando a depuração local é ligada, e não é gravada nas métricas.
+    """
+    if os.getenv("AGENTE_DEPURAR_SQL") != "1":
+        return
+    print(f"\nINTERPRETAÇÃO REJEITADA - TENTATIVA {tentativa}")
+    print(f"Motivo: {motivo}")
+    if conteudo:
+        print("Resposta bruta do modelo:")
+        print(conteudo)
 
 
 def classificar_operacao(requisicao: dict, modelo: Any, *, tentativas: int = 2) -> dict:
@@ -185,6 +201,9 @@ def _executar_requisicao_validada(
         progresso["tentativas_interpretacao"] = tentativa
         prompt_tentativa = prompt
         if tentativa > 1:
+            _depurar_interpretacao(
+                tentativa - 1, getattr(resultado_modelo, "content", None), erro_interpretacao
+            )
             prompt_tentativa += (
                 "\nA interpretação anterior foi rejeitada: "
                 + erro_interpretacao
@@ -255,6 +274,9 @@ def _executar_requisicao_validada(
         break
 
     if interpretacao is None:
+        _depurar_interpretacao(
+            tentativas_interpretacao, getattr(resultado_modelo, "content", None), erro_interpretacao
+        )
         raise ValueError(erro_interpretacao + " Após 2 tentativas.")
 
     fim_interpretacao = perf_counter()
