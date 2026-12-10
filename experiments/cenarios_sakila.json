@@ -1,0 +1,188 @@
+[
+  {
+    "id": "sakila_01",
+    "categoria": "Projeção com filtro em uma tabela",
+    "requisicao": {
+      "entidade": "filmes",
+      "campos": [
+        "título do filme",
+        "duração do filme"
+      ],
+      "filtros": {
+        "titulo": "ACADEMY DINOSAUR"
+      },
+      "agrupamento": [],
+      "agregacoes": []
+    },
+    "referencia": {
+      "consulta": "SELECT filme.titulo AS titulo, filme.duracao AS duracao FROM filme WHERE filme.titulo = %s",
+      "parametros": [
+        "ACADEMY DINOSAUR"
+      ],
+      "colunas": {
+        "filme.titulo": "titulo",
+        "filme.duracao": "duracao"
+      }
+    },
+    "ordem_importa": false
+  },
+  {
+    "id": "sakila_02",
+    "categoria": "JOIN com duas chaves para a mesma tabela (idioma e idioma original)",
+    "requisicao": {
+      "entidade": "filmes",
+      "campos": [
+        "título do filme",
+        "nome do idioma do filme"
+      ],
+      "filtros": {
+        "titulo": "ACADEMY DINOSAUR"
+      },
+      "agrupamento": [],
+      "agregacoes": []
+    },
+    "referencia": {
+      "consulta": "SELECT filme.titulo AS titulo, idioma.descricao AS idioma FROM filme INNER JOIN idioma ON filme.idioma_id = idioma.idioma_id WHERE filme.titulo = %s",
+      "parametros": [
+        "ACADEMY DINOSAUR"
+      ],
+      "colunas": {
+        "filme.titulo": "titulo",
+        "idioma.descricao": "idioma"
+      }
+    },
+    "ordem_importa": false
+  },
+  {
+    "id": "sakila_03",
+    "categoria": "Projeção sem filtro",
+    "requisicao": {
+      "entidade": "categorias",
+      "campos": [
+        "nome da categoria"
+      ],
+      "filtros": {},
+      "agrupamento": [],
+      "agregacoes": []
+    },
+    "referencia": {
+      "consulta": "SELECT categoria.nome AS nome FROM categoria",
+      "parametros": [],
+      "colunas": {
+        "categoria.nome": "nome"
+      }
+    },
+    "ordem_importa": false
+  },
+  {
+    "id": "sakila_04",
+    "categoria": "Tabela intermediária (filmecategoria) com filtro",
+    "requisicao": {
+      "entidade": "filmes",
+      "campos": [
+        "título do filme"
+      ],
+      "filtros": {
+        "categoria": "Action"
+      },
+      "agrupamento": [],
+      "agregacoes": []
+    },
+    "referencia": {
+      "consulta": "SELECT filme.titulo AS titulo FROM filme INNER JOIN filmecategoria ON filmecategoria.filme_id = filme.filme_id INNER JOIN categoria ON filmecategoria.categoria_id = categoria.categoria_id WHERE categoria.nome = %s",
+      "parametros": [
+        "Action"
+      ],
+      "colunas": {
+        "filme.titulo": "titulo"
+      }
+    },
+    "ordem_importa": false
+  },
+  {
+    "id": "sakila_05",
+    "categoria": "COUNT agrupado através de tabela intermediária",
+    "requisicao": {
+      "entidade": "filmes",
+      "campos": [
+        "nome da categoria",
+        "quantidade de filmes"
+      ],
+      "filtros": {},
+      "agrupamento": [
+        "categoria.nome"
+      ],
+      "agregacoes": [
+        {
+          "funcao": "COUNT",
+          "campo": "filme.filme_id"
+        }
+      ]
+    },
+    "referencia": {
+      "consulta": "SELECT categoria.nome AS categoria, COUNT(filme.filme_id) AS quantidade FROM filme INNER JOIN filmecategoria ON filmecategoria.filme_id = filme.filme_id INNER JOIN categoria ON filmecategoria.categoria_id = categoria.categoria_id GROUP BY categoria.nome",
+      "parametros": [],
+      "colunas": {
+        "categoria.nome": "categoria",
+        "COUNT(filme.filme_id)": "quantidade"
+      }
+    },
+    "ordem_importa": false
+  },
+  {
+    "id": "sakila_06",
+    "categoria": "AVG agrupado em uma tabela",
+    "requisicao": {
+      "entidade": "filmes",
+      "campos": [
+        "classificação do filme",
+        "média do valor de locação"
+      ],
+      "filtros": {},
+      "agrupamento": [
+        "filme.classificacao"
+      ],
+      "agregacoes": [
+        {
+          "funcao": "AVG",
+          "campo": "filme.valorlocacao"
+        }
+      ]
+    },
+    "referencia": {
+      "consulta": "SELECT filme.classificacao AS classificacao, AVG(filme.valorlocacao) AS media_valor FROM filme GROUP BY filme.classificacao",
+      "parametros": [],
+      "colunas": {
+        "filme.classificacao": "classificacao",
+        "AVG(filme.valorlocacao)": "media_valor"
+      }
+    },
+    "ordem_importa": false
+  },
+  {
+    "id": "sakila_07",
+    "categoria": "SUM global",
+    "requisicao": {
+      "entidade": "pagamentos",
+      "campos": [
+        "total pago"
+      ],
+      "filtros": {},
+      "agrupamento": [],
+      "agregacoes": [
+        {
+          "funcao": "SUM",
+          "campo": "pagamento.valorpagamento"
+        }
+      ]
+    },
+    "referencia": {
+      "consulta": "SELECT SUM(pagamento.valorpagamento) AS total_pago FROM pagamento",
+      "parametros": [],
+      "colunas": {
+        "SUM(pagamento.valorpagamento)": "total_pago"
+      }
+    },
+    "ordem_importa": false
+  }
+]
