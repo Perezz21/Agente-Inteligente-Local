@@ -10,6 +10,22 @@ from src.agente.ollama_client import OllamaModelClient
 from src.agente.config import OllamaConfig
 from src.agente.esquema_interpretacao import ESQUEMA_INTERPRETACAO
 
+# A classificação prévia da operação é testada em test_escopo_leitura.py.
+# Aqui ela é simulada como "leitura" para isolar as demais etapas do fluxo.
+_CLASSIFICACAO_LEITURA = patch(
+    "src.agente.fluxo.classificar_operacao",
+    return_value={"operacao": "leitura", "motivo": "", "tentativas": 1,
+                  "tempo_segundos": 0.0, "tokens_entrada": 0, "tokens_gerados": 0},
+)
+
+
+def setUpModule():
+    _CLASSIFICACAO_LEITURA.start()
+
+
+def tearDownModule():
+    _CLASSIFICACAO_LEITURA.stop()
+
 
 INTERPRETACAO = {
     "tabelas_identificadas": ["filme"],

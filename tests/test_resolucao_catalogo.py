@@ -10,6 +10,23 @@ from unittest.mock import Mock
 from src.agente.fluxo import executar_requisicao
 from src.agente.sql_generator import SQLGenerationError, SQLGenerator
 from src.agente.validacao_mapeamento import resolver_mapeamento
+from unittest.mock import patch
+
+# A classificação prévia da operação é testada em test_escopo_leitura.py.
+# Aqui ela é simulada como "leitura" para isolar as demais etapas do fluxo.
+_CLASSIFICACAO_LEITURA = patch(
+    "src.agente.fluxo.classificar_operacao",
+    return_value={"operacao": "leitura", "motivo": "", "tentativas": 1,
+                  "tempo_segundos": 0.0, "tokens_entrada": 0, "tokens_gerados": 0},
+)
+
+
+def setUpModule():
+    _CLASSIFICACAO_LEITURA.start()
+
+
+def tearDownModule():
+    _CLASSIFICACAO_LEITURA.stop()
 
 
 def tabela(*colunas):

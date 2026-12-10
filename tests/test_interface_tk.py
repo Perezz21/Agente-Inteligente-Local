@@ -40,6 +40,7 @@ class SessaoCompartilhada(unittest.TestCase):
                                       side_effect=lambda *a, **kw: registrar_execucao(*a, **kw, caminho=destino)))
             modelo.check_connection.return_value = ["local"]
             modelo.generate.side_effect = [
+                mensagem({"motivo": "Consulta de nomes.", "operacao": "leitura"}),
                 mensagem(PLANO), mensagem({"consulta_sql": SQL, "parametros": [1]})]
             banco.get_database_structure.return_value = {"tabelas": {"amostra": {"colunas": [
                 {"nome": "id"}, {"nome": "nome"}]}}, "relacionamentos": []}
@@ -52,7 +53,8 @@ class SessaoCompartilhada(unittest.TestCase):
             self.assertEqual(json.loads(linhas[0])["total_registros"], 1)
         self.assertEqual([e.split(" · ")[0] for e in eventos], [
             "Verificação do modelo Ollama", "Conexão com o banco", "Descoberta da estrutura",
-            "Estrutura carregada", "Interpretação da requisição", "Planejamento dos relacionamentos",
+            "Estrutura carregada", "Interpretação da requisição", "Interpretação da requisição",
+            "Planejamento dos relacionamentos",
             "Geração e validação SQL", "Execução da consulta"])
         banco.execute_select.assert_called_once_with(consulta=SQL, parametros=[1])
         banco.close.assert_called_once()

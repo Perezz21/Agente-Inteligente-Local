@@ -47,6 +47,7 @@ def construir_registro(
         "resultado": ("sem_referencia" if avaliacao is None
                       else "correto" if avaliacao["correto"] else "divergente"),
         "tentativas_interpretacao": metricas.get("tentativas_interpretacao"),
+        "classificacao_operacao": metricas.get("classificacao_operacao"),
         "total_registros": resposta["total_registros"],
         "tentativas_sql": metricas.get("tentativas_sql"),
         "tempo_total_segundos": metricas["tempo_total_segundos"],

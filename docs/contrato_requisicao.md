@@ -75,14 +75,28 @@ operação que não é consulta, por exemplo:
  "filtros": {}, "agrupamento": [], "agregacoes": []}
 ```
 
-O prompt de interpretação informa ao modelo que o agente apenas recupera
-registros. Quando o modelo classifica a requisição como `fora_do_escopo`, o
-fluxo a recusa sem nova tentativa, com o motivo informado e sem executar
-consulta (`RequisicaoForaDoEscopo`). Não há lista de palavras proibidas:
-termos como "cancelamento" ou "excluído" podem descrever dados em uma leitura
-legítima. A classificação depende do modelo; independentemente dela, o
-validador SQL, `execute_select()` e a conta somente de leitura impedem que
-uma instrução de escrita chegue ao banco.
+Antes da interpretação, o fluxo faz uma **classificação prévia** em uma
+chamada curta ao modelo, sem o catálogo do banco, que responde apenas se a
+requisição é `leitura` ou `nao_leitura` (`ESQUEMA_OPERACAO`). Se não for
+leitura, a requisição é recusada com o motivo informado e nenhuma consulta é
+executada (`RequisicaoForaDoEscopo`). Se a resposta não puder ser lida após
+duas tentativas, a requisição também é recusada.
+
+A classificação isolada foi adotada porque, com a regra apenas dentro do
+prompt de interpretação, o modelo mapeou "alterar a vazão para zero" para a
+coluna de vazão e o agente executou uma leitura: a tarefa de mapeamento e o
+catálogo dominavam o prompt.
+
+O prompt de interpretação mantém a regra e o status `fora_do_escopo` como
+segunda verificação. Não há lista de palavras proibidas: termos como
+"cancelamento" ou "excluído" podem descrever dados em uma leitura legítima.
+A classificação depende do modelo; independentemente dela, o validador SQL,
+`execute_select()` e a conta somente de leitura impedem que uma instrução de
+escrita chegue ao banco.
+
+O tempo, as tentativas e os tokens da classificação ficam em
+`metricas.classificacao_operacao` e no registro JSONL. O tempo da
+classificação está incluído em `tempo_interpretacao_segundos`.
 
 ## Como executar
 

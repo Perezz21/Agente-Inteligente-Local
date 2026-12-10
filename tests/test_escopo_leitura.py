@@ -17,8 +17,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from src.agente.esquema_interpretacao import ESQUEMA_INTERPRETACAO
-from src.agente.fluxo import RequisicaoForaDoEscopo, executar_requisicao, montar_prompt
+from src.agente.esquema_interpretacao import ESQUEMA_INTERPRETACAO, ESQUEMA_OPERACAO
+from src.agente.fluxo import (
+    RequisicaoForaDoEscopo, executar_requisicao, montar_prompt,
+    montar_prompt_classificacao,
+)
 from src.executar_experimentos import executar_cenarios
 
 
@@ -70,6 +73,19 @@ def _interpretacao(status, campos=(), observacoes="", tabelas=("rios",), filtros
     })
 
 
+def _classificacao(operacao, motivo="Descrição do pedido."):
+    return json.dumps({"motivo": motivo, "operacao": operacao})
+
+
+LEITURA = _classificacao("leitura", "Consulta de registros.")
+
+PEDIDO_ALTERACAO = {
+    "entidade": "medições",
+    "campos": ["alterar a vazão para zero"],
+    "filtros": {"municipio": "Jataí"}, "agrupamento": [], "agregacoes": [],
+}
+
+
 def _banco():
     banco = Mock()
     banco.execute_select.return_value = [{"nome": "Rio Claro"}]
@@ -86,8 +102,8 @@ class TesteEscopoDeLeitura(unittest.TestCase):
         self.assertIn("apenas recupera registros", prompt)
         self.assertIn("fora_do_escopo", prompt)
 
-    def test_rejeita_fora_do_escopo_sem_nova_tentativa(self):
-        modelo = _modelo(_interpretacao(
+    def test_interpretacao_fora_do_escopo_sem_nova_tentativa(self):
+        modelo = _modelo(LEITURA, _interpretacao(
             "fora_do_escopo", observacoes="A requisição pede a exclusão de registros."
         ))
         banco = _banco()
@@ -96,11 +112,11 @@ class TesteEscopoDeLeitura(unittest.TestCase):
         mensagem = str(contexto.exception)
         self.assertIn("exclusão de registros", mensagem)
         self.assertIn("Nenhuma consulta foi executada", mensagem)
-        self.assertEqual(modelo.generate.call_count, 1)
+        self.assertEqual(modelo.generate.call_count, 2)
         banco.execute_select.assert_not_called()
 
     def test_fora_do_escopo_sem_motivo_usa_mensagem_padrao(self):
-        modelo = _modelo(_interpretacao("fora_do_escopo"))
+        modelo = _modelo(LEITURA, _interpretacao("fora_do_escopo"))
         banco = _banco()
         with self.assertRaisesRegex(RequisicaoForaDoEscopo, "fora do escopo de leitura"):
             executar_requisicao(PEDIDO_EXCLUSAO, ESTRUTURA, modelo, banco)
@@ -110,20 +126,72 @@ class TesteEscopoDeLeitura(unittest.TestCase):
         # Mantém compatibilidade com o terminal e o executor, que tratam ValueError.
         self.assertTrue(issubclass(RequisicaoForaDoEscopo, ValueError))
 
+    # Classificação prévia, em chamada separada e sem o catálogo do banco.
+
+    def test_esquema_da_classificacao(self):
+        self.assertEqual(
+            ESQUEMA_OPERACAO["properties"]["operacao"]["enum"], ["leitura", "nao_leitura"]
+        )
+
+    def test_prompt_de_classificacao_nao_envia_o_catalogo(self):
+        prompt = montar_prompt_classificacao(PEDIDO_ALTERACAO)
+        self.assertIn("alterar a vazão para zero", prompt)
+        self.assertNotIn("bacia_hidrografica", prompt)
+        self.assertNotIn("municipio_referencia_id", prompt)
+
+    def test_alteracao_recusada_antes_da_interpretacao(self):
+        # Caso observado com o qwen3.5:4b: o campo cita uma coluna existente
+        # (vazão) e a interpretação sozinha o tratou como leitura.
+        modelo = _modelo(_classificacao("nao_leitura", "Pede para alterar a vazão."))
+        banco = _banco()
+        with self.assertRaises(RequisicaoForaDoEscopo) as contexto:
+            executar_requisicao(PEDIDO_ALTERACAO, ESTRUTURA, modelo, banco)
+        self.assertIn("alterar a vazão", str(contexto.exception))
+        self.assertEqual(modelo.generate.call_count, 1)
+        self.assertIs(modelo.generate.call_args.kwargs["json_schema"], ESQUEMA_OPERACAO)
+        banco.execute_select.assert_not_called()
+
+    def test_exclusao_recusada_antes_da_interpretacao(self):
+        modelo = _modelo(_classificacao("nao_leitura", "Pede a exclusão de registros."))
+        banco = _banco()
+        with self.assertRaises(RequisicaoForaDoEscopo):
+            executar_requisicao(PEDIDO_EXCLUSAO, ESTRUTURA, modelo, banco)
+        self.assertEqual(modelo.generate.call_count, 1)
+        banco.execute_select.assert_not_called()
+
+    def test_classificacao_ilegivel_recusa_sem_executar(self):
+        modelo = _modelo("não é JSON", json.dumps({"operacao": "talvez", "motivo": ""}))
+        banco = _banco()
+        with self.assertRaisesRegex(ValueError, "Não foi possível verificar"):
+            executar_requisicao(PEDIDO_EXCLUSAO, ESTRUTURA, modelo, banco)
+        self.assertEqual(modelo.generate.call_count, 2)
+        banco.execute_select.assert_not_called()
+
+    def test_classificacao_valida_na_segunda_tentativa_continua(self):
+        pedido = {"entidade": "rios", "campos": ["nome do rio"],
+                  "filtros": {}, "agrupamento": [], "agregacoes": []}
+        sql = json.dumps({"consulta_sql": "SELECT rios.nome FROM rios", "parametros": []})
+        modelo = _modelo("{}", LEITURA, _interpretacao("sucesso", ["rios.nome"]), sql)
+        banco = _banco()
+        saida = executar_requisicao(pedido, ESTRUTURA, modelo, banco)
+        self.assertEqual(saida["metricas"]["classificacao_operacao"]["tentativas"], 2)
+        banco.execute_select.assert_called_once()
+
     def test_rejeita_ambiguo_sem_executar(self):
         resposta = _interpretacao("ambiguo", observacoes="Pedido de exclusão.")
-        modelo = _modelo(resposta, resposta)
+        modelo = _modelo(LEITURA, resposta, resposta)
         banco = _banco()
         with self.assertRaisesRegex(ValueError, "ambiguo"):
             executar_requisicao(PEDIDO_EXCLUSAO, ESTRUTURA, modelo, banco)
-        self.assertEqual(modelo.generate.call_count, 2)
+        self.assertEqual(modelo.generate.call_count, 3)
         banco.execute_select.assert_not_called()
 
     def test_sql_de_escrita_nao_chega_ao_banco(self):
         pedido = {"entidade": "rios", "campos": ["nome do rio"],
                   "filtros": {}, "agrupamento": [], "agregacoes": []}
         delete = json.dumps({"consulta_sql": "DELETE FROM rios", "parametros": []})
-        modelo = _modelo(_interpretacao("sucesso", ["rios.nome"]), delete, delete, delete)
+        modelo = _modelo(LEITURA, _interpretacao("sucesso", ["rios.nome"]),
+                         delete, delete, delete)
         banco = _banco()
         with self.assertRaisesRegex(Exception, "Somente consultas SELECT"):
             executar_requisicao(pedido, ESTRUTURA, modelo, banco)
@@ -147,6 +215,7 @@ class TesteEscopoDeLeitura(unittest.TestCase):
             "parametros": ["excluído"],
         })
         modelo = _modelo(
+            LEITURA,
             _interpretacao("sucesso", ["pedidos.data_cancelamento"],
                            tabelas=("pedidos",), filtros=(filtro,)),
             sql,
@@ -155,10 +224,11 @@ class TesteEscopoDeLeitura(unittest.TestCase):
         banco.execute_select.return_value = [{"data_cancelamento": "2025-03-01"}]
         saida = executar_requisicao(pedido, estrutura, modelo, banco)
         self.assertEqual(saida["total_registros"], 1)
+        self.assertEqual(saida["metricas"]["classificacao_operacao"]["tentativas"], 1)
         banco.execute_select.assert_called_once()
 
     def test_executor_registra_recusa_sem_executar_consulta(self):
-        modelo = _modelo(_interpretacao("fora_do_escopo", observacoes="Exclusão."))
+        modelo = _modelo(_classificacao("nao_leitura", "Pede a exclusão dos rios."))
         banco = _banco()
         cenarios = [{"id": "escrita_01", "requisicao": PEDIDO_EXCLUSAO}]
         with tempfile.TemporaryDirectory() as pasta:

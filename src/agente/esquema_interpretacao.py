@@ -52,3 +52,17 @@ ESQUEMA_INTERPRETACAO = {
     ],
     "additionalProperties": False,
 }
+
+
+# Saída da classificação prévia da operação pedida (chamada curta, sem o
+# catálogo do banco). O motivo vem antes da decisão para que o modelo
+# descreva o pedido antes de classificá-lo.
+ESQUEMA_OPERACAO = {
+    "type": "object",
+    "properties": {
+        "motivo": {"type": "string"},
+        "operacao": {"type": "string", "enum": ["leitura", "nao_leitura"]},
+    },
+    "required": ["motivo", "operacao"],
+    "additionalProperties": False,
+}

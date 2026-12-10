@@ -14,6 +14,23 @@ from sqlglot import exp
 from src.agente.avaliacao import avaliar_resultados
 from src.agente.sql_generator import SQLGenerationError, SQLGenerator
 from src.executar_experimentos import executar_cenarios
+from unittest.mock import patch
+
+# A classificação prévia da operação é testada em test_escopo_leitura.py.
+# Aqui ela é simulada como "leitura" para isolar as demais etapas do fluxo.
+_CLASSIFICACAO_LEITURA = patch(
+    "src.agente.fluxo.classificar_operacao",
+    return_value={"operacao": "leitura", "motivo": "", "tentativas": 1,
+                  "tempo_segundos": 0.0, "tokens_entrada": 0, "tokens_gerados": 0},
+)
+
+
+def setUpModule():
+    _CLASSIFICACAO_LEITURA.start()
+
+
+def tearDownModule():
+    _CLASSIFICACAO_LEITURA.stop()
 
 CATALOGO = {"tabelas": {"amostra": {"colunas": [{"nome": "id"}, {"nome": "grupo_id"}, {"nome": "valor"}]},
                          "grupo": {"colunas": [{"nome": "id"}, {"nome": "rotulo"}]}},

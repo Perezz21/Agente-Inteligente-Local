@@ -8,7 +8,7 @@ from typing import Any
 
 from src.agente.interpretacao import completar_interpretacao
 from src.agente.contrato_requisicao import compactar_requisicao_validada, validar_requisicao
-from src.agente.esquema_interpretacao import ESQUEMA_INTERPRETACAO
+from src.agente.esquema_interpretacao import ESQUEMA_INTERPRETACAO, ESQUEMA_OPERACAO
 from src.agente.validacao_mapeamento import resolver_mapeamento
 from src.agente.sql_generator import SQLGenerator, SQLGenerationError
 
@@ -18,6 +18,62 @@ _FORMATO = Draft202012Validator(ESQUEMA_INTERPRETACAO)
 
 class RequisicaoForaDoEscopo(ValueError):
     """A requisição pede uma operação que não é recuperação de registros."""
+
+
+def montar_prompt_classificacao(requisicao: dict) -> str:
+    """Prompt curto, sem catálogo: decide apenas se o pedido é de leitura."""
+    return (
+        "Você classifica requisições enviadas a um agente que APENAS consulta "
+        "registros existentes em um banco de dados. O agente não cria, não "
+        "altera e não remove dados.\n"
+        "Leia a entidade, cada campo e cada filtro da REQUISICAO.\n"
+        "- operacao = leitura: todas as partes descrevem informações a consultar.\n"
+        "- operacao = nao_leitura: alguma parte pede uma ação sobre os dados, "
+        "como criar, modificar, atribuir um novo valor, remover ou executar algo.\n"
+        "Um termo que apenas descreve um dado continua sendo leitura.\n"
+        "Exemplos (de outro domínio):\n"
+        '{"entidade":"clientes","campos":["e-mail do cliente","data de exclusão do cadastro"],'
+        '"filtros":{"situação":"cancelado"}} -> leitura\n'
+        '{"entidade":"produtos","campos":["definir o preço como 10"],"filtros":{}} -> nao_leitura\n'
+        '{"entidade":"remover clientes inativos","campos":["nome do cliente"],"filtros":{}} -> nao_leitura\n'
+        "Em motivo, descreva em uma frase o que a requisição pede.\n"
+        "REQUISICAO:\n"
+        + json.dumps(requisicao, ensure_ascii=False, separators=(",", ":"))
+    )
+
+
+def classificar_operacao(requisicao: dict, modelo: Any, *, tentativas: int = 2) -> dict:
+    """Pergunta ao modelo, em chamada isolada, se a requisição é de leitura.
+
+    Retorna a classificação aprovada. Se a resposta não puder ser lida após
+    as tentativas, a requisição é recusada (falha fechada).
+    """
+    prompt = montar_prompt_classificacao(requisicao)
+    validador = Draft202012Validator(ESQUEMA_OPERACAO)
+    inicio = perf_counter()
+    for tentativa in range(1, tentativas + 1):
+        resultado = modelo.generate(
+            prompt=prompt, max_tokens=200, json_mode=True,
+            json_schema=ESQUEMA_OPERACAO,
+        )
+        try:
+            resposta = json.loads(resultado.content)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if next(validador.iter_errors(resposta), None) is not None:
+            continue
+        return {
+            "operacao": resposta["operacao"],
+            "motivo": resposta["motivo"].strip()[:500],
+            "tentativas": tentativa,
+            "tempo_segundos": perf_counter() - inicio,
+            "tokens_entrada": resultado.prompt_tokens,
+            "tokens_gerados": resultado.generated_tokens,
+        }
+    raise ValueError(
+        "Não foi possível verificar se a requisição é de leitura. "
+        "Nenhuma consulta foi executada."
+    )
 
 
 def montar_prompt(requisicao: dict, estrutura: dict) -> str:
@@ -102,6 +158,16 @@ def _executar_requisicao_validada(
     progresso["etapa"] = "interpretacao"
     inicio = perf_counter()
     requisicao = compactar_requisicao_validada(requisicao)
+    if notificar:
+        notificar("Interpretação da requisição · classificação da operação")
+    classificacao = classificar_operacao(requisicao, modelo)
+    if classificacao["operacao"] != "leitura":
+        motivo = classificacao["motivo"]
+        raise RequisicaoForaDoEscopo(
+            "Requisição fora do escopo de leitura do agente."
+            + (f" Motivo informado: {motivo}" if motivo else "")
+            + " Nenhuma consulta foi executada."
+        )
     prompt = montar_prompt(requisicao, estrutura)
     obrigatorios = set(ESQUEMA_INTERPRETACAO["required"])
     interpretacao = None
@@ -240,6 +306,10 @@ def _executar_requisicao_validada(
             "tempo_execucao_mysql_segundos": fim_execucao - fim_geracao_sql,
             "tentativas_sql": consulta.get("tentativas_sql"),
             "tentativas_interpretacao": tentativas_interpretacao,
+            "classificacao_operacao": {
+                chave: classificacao[chave]
+                for chave in ("tentativas", "tempo_segundos", "tokens_entrada", "tokens_gerados")
+            },
             "interpretacao": {
                 "carregamento_segundos": resultado_modelo.load_seconds,
                 "processamento_prompt_segundos": (
