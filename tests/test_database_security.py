@@ -105,5 +105,35 @@ class TesteExecucaoSomenteLeitura(unittest.TestCase):
         self.conexao.cursor.assert_not_called()
 
 
+    def test_rejeita_insert(self):
+        with self.assertRaises(ValueError):
+            self.banco.execute_select(
+                "INSERT INTO rios (nome) VALUES (%s)", ["Novo rio"]
+            )
+        self.conexao.cursor.assert_not_called()
+
+    def test_rejeita_drop(self):
+        with self.assertRaises(ValueError):
+            self.banco.execute_select("DROP TABLE rios")
+        self.conexao.cursor.assert_not_called()
+
+    def test_rejeita_select_com_bloqueio(self):
+        for sql in (
+            "SELECT rios.nome FROM rios FOR UPDATE",
+            "SELECT rios.nome FROM rios LOCK IN SHARE MODE",
+        ):
+            with self.subTest(sql=sql):
+                with self.assertRaises(ValueError):
+                    self.banco.execute_select(sql)
+        self.conexao.cursor.assert_not_called()
+
+    def test_rejeita_select_into_arquivo(self):
+        with self.assertRaises(ValueError):
+            self.banco.execute_select(
+                "SELECT rios.nome FROM rios INTO OUTFILE '/tmp/rios.txt'"
+            )
+        self.conexao.cursor.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

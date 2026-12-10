@@ -134,3 +134,46 @@ a ordem das linhas. Os casos 05 a 14 ainda são candidatos experimentais:
 alguns podem revelar limitações no interpretador ou no validador e precisar
 ser ajustados ou classificados em categorias específicas antes da aplicação
 a todos os modelos.
+
+## Gabaritos gerados por consulta de referência
+
+Os cenários 05 a 14 e os arquivos `cenarios_sakila.json` e
+`cenarios_comercio.json` têm um bloco `referencia` com uma consulta SQL
+escrita à mão a partir do esquema de cada banco, sem usar o agente:
+
+```json
+"referencia": {
+  "consulta": "SELECT rios.nome AS nome FROM rios WHERE rios.nome = %s",
+  "parametros": ["Rio Claro"],
+  "colunas": {"rios.nome": "nome"}
+}
+```
+
+O script `src/gerar_referencias.py` executa essa consulta no banco do `.env`,
+pela conta de leitura, e grava `resultado_esperado` e `colunas_referencia`.
+Gabaritos que já existem não são alterados, a não ser com `--sobrescrever`.
+
+| Arquivo | Banco (`MYSQL_DATABASE`) | Cenários |
+|---|---|---|
+| `cenarios_expansao_05_14.json` | banco experimental | 10 |
+| `cenarios_sakila.json` | SakilaUFJ | 7 |
+| `cenarios_comercio.json` | Comércio Integrado | 7 |
+
+Passo a passo, para cada arquivo:
+
+```powershell
+# 1. Ajuste MYSQL_DATABASE no .env para o banco do arquivo
+python -m src.gerar_referencias --arquivo experiments/cenarios_sakila.json
+# 2. Revise as linhas gravadas (git diff) e confira algumas no Workbench
+python -m src.executar_experimentos --arquivo experiments/cenarios_sakila.json --validar
+# 3. Rode a bateria
+python -m src.executar_experimentos --arquivo experiments/cenarios_sakila.json --repeticoes 3
+```
+
+Se o script avisar que uma consulta não retornou linhas, o valor do filtro
+(por exemplo `Action` no Sakila ou o pedido `101` no Comércio Integrado) pode
+não existir no seu banco. Troque o valor no `filtros` da requisição e nos
+`parametros` da referência, e rode o script de novo. Se o nome de uma tabela
+ou coluna for diferente no seu banco, o MySQL acusa o erro; corrija a consulta
+de referência. As consultas foram escritas a partir dos diagramas do TCC e
+ainda não foram executadas nos bancos reais.

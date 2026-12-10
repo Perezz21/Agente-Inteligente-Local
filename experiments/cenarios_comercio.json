@@ -1,0 +1,206 @@
+[
+  {
+    "id": "comercio_01",
+    "categoria": "Projeção com filtro por identificador",
+    "requisicao": {
+      "entidade": "pedidos",
+      "campos": [
+        "número do pedido",
+        "data do pedido",
+        "status do pedido",
+        "valor do frete"
+      ],
+      "filtros": {
+        "pedido": 101
+      },
+      "agrupamento": [],
+      "agregacoes": []
+    },
+    "referencia": {
+      "consulta": "SELECT pedido.id AS pedido, pedido.data_pedido AS data_pedido, pedido.status AS status, pedido.frete AS frete FROM pedido WHERE pedido.id = %s",
+      "parametros": [
+        101
+      ],
+      "colunas": {
+        "pedido.id": "pedido",
+        "pedido.data_pedido": "data_pedido",
+        "pedido.status": "status",
+        "pedido.frete": "frete"
+      }
+    },
+    "ordem_importa": false
+  },
+  {
+    "id": "comercio_02",
+    "categoria": "JOIN com colunas homônimas (nome)",
+    "requisicao": {
+      "entidade": "pedidos",
+      "campos": [
+        "número do pedido",
+        "nome do cliente",
+        "nome da loja"
+      ],
+      "filtros": {
+        "pedido": 101
+      },
+      "agrupamento": [],
+      "agregacoes": []
+    },
+    "referencia": {
+      "consulta": "SELECT pedido.id AS pedido, cliente.nome AS cliente, loja.nome AS loja FROM pedido INNER JOIN cliente ON pedido.cliente_id = cliente.id INNER JOIN loja ON pedido.loja_id = loja.id WHERE pedido.id = %s",
+      "parametros": [
+        101
+      ],
+      "colunas": {
+        "pedido.id": "pedido",
+        "cliente.nome": "cliente",
+        "loja.nome": "loja"
+      }
+    },
+    "ordem_importa": false
+  },
+  {
+    "id": "comercio_03",
+    "categoria": "Itens do pedido com JOIN",
+    "requisicao": {
+      "entidade": "itens do pedido",
+      "campos": [
+        "nome do produto",
+        "quantidade",
+        "preço unitário"
+      ],
+      "filtros": {
+        "pedido": 101
+      },
+      "agrupamento": [],
+      "agregacoes": []
+    },
+    "referencia": {
+      "consulta": "SELECT produto.nome AS produto, item_pedido.quantidade AS quantidade, item_pedido.preco_unitario AS preco_unitario FROM item_pedido INNER JOIN produto ON item_pedido.produto_id = produto.id WHERE item_pedido.pedido_id = %s",
+      "parametros": [
+        101
+      ],
+      "colunas": {
+        "produto.nome": "produto",
+        "item_pedido.quantidade": "quantidade",
+        "item_pedido.preco_unitario": "preco_unitario"
+      }
+    },
+    "ordem_importa": false
+  },
+  {
+    "id": "comercio_04",
+    "categoria": "COUNT agrupado em uma tabela",
+    "requisicao": {
+      "entidade": "pedidos",
+      "campos": [
+        "status do pedido",
+        "quantidade de pedidos"
+      ],
+      "filtros": {},
+      "agrupamento": [
+        "pedido.status"
+      ],
+      "agregacoes": [
+        {
+          "funcao": "COUNT",
+          "campo": "pedido.id"
+        }
+      ]
+    },
+    "referencia": {
+      "consulta": "SELECT pedido.status AS status, COUNT(pedido.id) AS quantidade FROM pedido GROUP BY pedido.status",
+      "parametros": [],
+      "colunas": {
+        "pedido.status": "status",
+        "COUNT(pedido.id)": "quantidade"
+      }
+    },
+    "ordem_importa": false
+  },
+  {
+    "id": "comercio_05",
+    "categoria": "COUNT agrupado com JOIN (categoria tem autorreferência)",
+    "requisicao": {
+      "entidade": "produtos",
+      "campos": [
+        "nome da categoria",
+        "quantidade de produtos"
+      ],
+      "filtros": {},
+      "agrupamento": [
+        "categoria.nome"
+      ],
+      "agregacoes": [
+        {
+          "funcao": "COUNT",
+          "campo": "produto.id"
+        }
+      ]
+    },
+    "referencia": {
+      "consulta": "SELECT categoria.nome AS categoria, COUNT(produto.id) AS quantidade FROM produto INNER JOIN categoria ON produto.categoria_id = categoria.id GROUP BY categoria.nome",
+      "parametros": [],
+      "colunas": {
+        "categoria.nome": "categoria",
+        "COUNT(produto.id)": "quantidade"
+      }
+    },
+    "ordem_importa": false
+  },
+  {
+    "id": "comercio_06",
+    "categoria": "SUM agrupado com JOIN",
+    "requisicao": {
+      "entidade": "estoque",
+      "campos": [
+        "nome da loja",
+        "quantidade total em estoque"
+      ],
+      "filtros": {},
+      "agrupamento": [
+        "loja.nome"
+      ],
+      "agregacoes": [
+        {
+          "funcao": "SUM",
+          "campo": "estoque.quantidade"
+        }
+      ]
+    },
+    "referencia": {
+      "consulta": "SELECT loja.nome AS loja, SUM(estoque.quantidade) AS quantidade_total FROM estoque INNER JOIN loja ON estoque.loja_id = loja.id GROUP BY loja.nome",
+      "parametros": [],
+      "colunas": {
+        "loja.nome": "loja",
+        "SUM(estoque.quantidade)": "quantidade_total"
+      }
+    },
+    "ordem_importa": false
+  },
+  {
+    "id": "comercio_07",
+    "categoria": "Projeção sem filtro com JOIN (funcionário tem autorreferência)",
+    "requisicao": {
+      "entidade": "funcionários",
+      "campos": [
+        "nome do funcionário",
+        "cargo",
+        "nome da loja"
+      ],
+      "filtros": {},
+      "agrupamento": [],
+      "agregacoes": []
+    },
+    "referencia": {
+      "consulta": "SELECT funcionario.nome AS funcionario, funcionario.cargo AS cargo, loja.nome AS loja FROM funcionario INNER JOIN loja ON funcionario.loja_id = loja.id",
+      "parametros": [],
+      "colunas": {
+        "funcionario.nome": "funcionario",
+        "funcionario.cargo": "cargo",
+        "loja.nome": "loja"
+      }
+    },
+    "ordem_importa": false
+  }
+]

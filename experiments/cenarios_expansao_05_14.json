@@ -15,7 +15,18 @@
       "agrupamento": [],
       "agregacoes": []
     },
-    "ordem_importa": false
+    "ordem_importa": false,
+    "referencia": {
+      "consulta": "SELECT municipios.nome AS nome, municipios.uf AS uf, municipios.regiao AS regiao FROM municipios WHERE municipios.nome = %s",
+      "parametros": [
+        "Jataí"
+      ],
+      "colunas": {
+        "municipios.nome": "nome",
+        "municipios.uf": "uf",
+        "municipios.regiao": "regiao"
+      }
+    }
   },
   {
     "id": "cenario_06",
@@ -31,7 +42,16 @@
       "agrupamento": [],
       "agregacoes": []
     },
-    "ordem_importa": false
+    "ordem_importa": false,
+    "referencia": {
+      "consulta": "SELECT municipios.nome AS nome, municipios.uf AS uf, municipios.regiao AS regiao FROM municipios",
+      "parametros": [],
+      "colunas": {
+        "municipios.nome": "nome",
+        "municipios.uf": "uf",
+        "municipios.regiao": "regiao"
+      }
+    }
   },
   {
     "id": "cenario_07",
@@ -50,7 +70,19 @@
       "agrupamento": [],
       "agregacoes": []
     },
-    "ordem_importa": false
+    "ordem_importa": false,
+    "referencia": {
+      "consulta": "SELECT medicoes.data_medicao AS data_medicao, medicoes.vazao_m3_s AS vazao_m3_s, medicoes.nivel_m AS nivel_m FROM medicoes INNER JOIN municipios ON medicoes.municipio_id = municipios.id WHERE municipios.nome = %s AND YEAR(medicoes.data_medicao) = %s",
+      "parametros": [
+        "Jataí",
+        2025
+      ],
+      "colunas": {
+        "medicoes.data_medicao": "data_medicao",
+        "medicoes.vazao_m3_s": "vazao_m3_s",
+        "medicoes.nivel_m": "nivel_m"
+      }
+    }
   },
   {
     "id": "cenario_08",
@@ -65,7 +97,15 @@
       "agrupamento": [],
       "agregacoes": []
     },
-    "ordem_importa": false
+    "ordem_importa": false,
+    "referencia": {
+      "consulta": "SELECT rios.nome AS nome, rios.bacia_hidrografica AS bacia_hidrografica FROM rios",
+      "parametros": [],
+      "colunas": {
+        "rios.nome": "nome",
+        "rios.bacia_hidrografica": "bacia_hidrografica"
+      }
+    }
   },
   {
     "id": "cenario_09",
@@ -83,7 +123,18 @@
       "agrupamento": [],
       "agregacoes": []
     },
-    "ordem_importa": false
+    "ordem_importa": false,
+    "referencia": {
+      "consulta": "SELECT rios.nome AS rio, rios.bacia_hidrografica AS bacia_hidrografica, municipios.nome AS municipio FROM rios INNER JOIN municipios ON rios.municipio_referencia_id = municipios.id WHERE municipios.nome = %s",
+      "parametros": [
+        "Jataí"
+      ],
+      "colunas": {
+        "rios.nome": "rio",
+        "rios.bacia_hidrografica": "bacia_hidrografica",
+        "municipios.nome": "municipio"
+      }
+    }
   },
   {
     "id": "cenario_10",
@@ -101,7 +152,18 @@
       "agrupamento": [],
       "agregacoes": []
     },
-    "ordem_importa": false
+    "ordem_importa": false,
+    "referencia": {
+      "consulta": "SELECT indicadores.nome AS nome, indicadores.valor AS valor, indicadores.unidade AS unidade FROM indicadores INNER JOIN municipios ON indicadores.municipio_id = municipios.id WHERE municipios.nome = %s",
+      "parametros": [
+        "Jataí"
+      ],
+      "colunas": {
+        "indicadores.nome": "nome",
+        "indicadores.valor": "valor",
+        "indicadores.unidade": "unidade"
+      }
+    }
   },
   {
     "id": "cenario_11",
@@ -122,7 +184,21 @@
       "agrupamento": [],
       "agregacoes": []
     },
-    "ordem_importa": false
+    "ordem_importa": false,
+    "referencia": {
+      "consulta": "SELECT medicoes.data_medicao AS data_medicao, medicoes.vazao_m3_s AS vazao_m3_s, rios.nome AS rio, municipios.nome AS municipio FROM medicoes INNER JOIN rios ON medicoes.rio_id = rios.id INNER JOIN municipios ON medicoes.municipio_id = municipios.id WHERE rios.nome = %s AND municipios.nome = %s AND YEAR(medicoes.data_medicao) = %s",
+      "parametros": [
+        "Rio Claro",
+        "Jataí",
+        2025
+      ],
+      "colunas": {
+        "medicoes.data_medicao": "data_medicao",
+        "medicoes.vazao_m3_s": "vazao_m3_s",
+        "rios.nome": "rio",
+        "municipios.nome": "municipio"
+      }
+    }
   },
   {
     "id": "cenario_12",
@@ -144,7 +220,17 @@
         }
       ]
     },
-    "ordem_importa": false
+    "ordem_importa": false,
+    "referencia": {
+      "consulta": "SELECT AVG(medicoes.nivel_m) AS media_nivel FROM medicoes INNER JOIN municipios ON medicoes.municipio_id = municipios.id WHERE municipios.nome = %s AND YEAR(medicoes.data_medicao) = %s",
+      "parametros": [
+        "Jataí",
+        2025
+      ],
+      "colunas": {
+        "AVG(medicoes.nivel_m)": "media_nivel"
+      }
+    }
   },
   {
     "id": "cenario_13",
@@ -166,7 +252,17 @@
         }
       ]
     },
-    "ordem_importa": false
+    "ordem_importa": false,
+    "referencia": {
+      "consulta": "SELECT MAX(medicoes.vazao_m3_s) AS maior_vazao FROM medicoes INNER JOIN municipios ON medicoes.municipio_id = municipios.id WHERE municipios.nome = %s AND YEAR(medicoes.data_medicao) = %s",
+      "parametros": [
+        "Jataí",
+        2025
+      ],
+      "colunas": {
+        "MAX(medicoes.vazao_m3_s)": "maior_vazao"
+      }
+    }
   },
   {
     "id": "cenario_14",
@@ -191,6 +287,17 @@
         }
       ]
     },
-    "ordem_importa": false
+    "ordem_importa": false,
+    "referencia": {
+      "consulta": "SELECT rios.nome AS rio, AVG(medicoes.vazao_m3_s) AS media_vazao FROM medicoes INNER JOIN rios ON medicoes.rio_id = rios.id INNER JOIN municipios ON medicoes.municipio_id = municipios.id WHERE municipios.nome = %s AND YEAR(medicoes.data_medicao) = %s GROUP BY rios.nome",
+      "parametros": [
+        "Jataí",
+        2025
+      ],
+      "colunas": {
+        "rios.nome": "rio",
+        "AVG(medicoes.vazao_m3_s)": "media_vazao"
+      }
+    }
   }
 ]
