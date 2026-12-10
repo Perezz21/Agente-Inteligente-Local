@@ -54,7 +54,7 @@ def tabelas_mencionadas(texto, nomes, *, entidade=False):
 
 def _ocorrencias_papel(descricoes, papel):
     """Localiza o papel mesmo em nomes compostos gravados sem separador."""
-    procurado = "".join(palavras(papel))
+    procurado = "".join(_termos(papel))
     for indice, partes in enumerate(descricoes):
         for inicio in range(len(partes)):
             trecho = ""
@@ -125,6 +125,17 @@ def _papel_neutro(componentes, destino):
     )
 
 
+def _papel_proprio(componentes, destino):
+    """A coluna da FK só nomeia a tabela destino (municipio_id -> municipios)."""
+    for r in componentes:
+        papel = _termos(r["origem"].casefold().split(".")[1].removeprefix("id_").removesuffix("_id"))
+        alvo = _termos(destino)
+        if len(papel) == len(alvo) and all(
+                a == b or _plural(a, b) or _plural(b, a) for a, b in zip(papel, alvo)):
+            return True
+    return False
+
+
 def _plano_com_intermediarias(inicio, necessarias, extremos, chaves, papeis, permitidas,
                               requisicao, estrutura, referencias):
     """Árvore de FKs da entidade para os pais. Exige que atenda a todas as âncoras."""
@@ -134,8 +145,10 @@ def _plano_com_intermediarias(inicio, necessarias, extremos, chaves, papeis, per
 
     pais = defaultdict(list)
     sustentadas = set(permitidas)
+    indicadas_pedido = set()
     for opcoes in papeis.values():
         indicadas = _papeis_indicados(opcoes)
+        indicadas_pedido.update(indicadas)
         candidatas = indicadas if len(indicadas) == 1 else opcoes
         for ch in candidatas:
             origem, destino = extremos[ch]
@@ -173,7 +186,16 @@ def _plano_com_intermediarias(inicio, necessarias, extremos, chaves, papeis, per
         # de todos os descendentes no plano, mesmo que ela seja mais longa.
         alternativa = _caminho(pais, inicio, destino, ignorar=ch)
         if alternativa is not None:
-            if medidas and (tem_intermediaria or any(set(extremos[c]) - necessarias for c in alternativa)):
+            # Uma FK direta de papel neutro (municipio_id -> municipios) é a
+            # associação própria da entidade; uma rota alternativa só disputa
+            # com ela se alguma FK dessa rota tiver papel indicado no pedido.
+            direta_neutra = (
+                not tem_intermediaria and _papel_proprio(chaves[ch], destino)
+                and not any(c in indicadas_pedido and not _papel_proprio(chaves[c], extremos[c][1])
+                            for c in alternativa)
+            )
+            if medidas and not direta_neutra and (
+                    tem_intermediaria or any(set(extremos[c]) - necessarias for c in alternativa)):
                 # Um caminho já autorizado entre as âncoras pode esconder
                 # outra associação muitos-para-um através de uma intermediária.
                 if not any(r["origem"].casefold() in referencias for r in chaves[ch]):
@@ -205,7 +227,7 @@ def planejar_relacoes(necessarias: set[str], propostas: list, estrutura: dict, r
     termos.extend(a["campo"] for a in requisicao.get("agregacoes", []))
     referencias = {t.strip().casefold() for t in termos}
     # Guarde os papéis também das tabelas que podem servir de intermediárias.
-    descricoes = [palavras(t) for t in termos if "." not in t]
+    descricoes = [_termos(t) for t in termos if "." not in t]
     vizinhos = defaultdict(list)
     extremos = {}
     papeis = defaultdict(dict)
