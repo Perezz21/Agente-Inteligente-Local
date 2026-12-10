@@ -1,0 +1,9 @@
+{
+  "entidade": "filmes",
+  "campos": [
+    "título do filme"
+  ],
+  "filtros": {},
+  "agrupamento": [],
+  "agregacoes": []
+}
