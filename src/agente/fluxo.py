@@ -16,6 +16,10 @@ from src.agente.sql_generator import SQLGenerator, SQLGenerationError
 _FORMATO = Draft202012Validator(ESQUEMA_INTERPRETACAO)
 
 
+class RequisicaoForaDoEscopo(ValueError):
+    """A requisição pede uma operação que não é recuperação de registros."""
+
+
 def montar_prompt(requisicao: dict, estrutura: dict) -> str:
     """Prompt compacto: metadados são referências, não campos a devolver."""
     catalogo = {
@@ -25,6 +29,13 @@ def montar_prompt(requisicao: dict, estrutura: dict) -> str:
     relacionamentos = estrutura.get("relacionamentos", [])
     return (
         "TAREFA: interpretar APENAS a REQUISICAO abaixo para MySQL.\n"
+        "ESCOPO: o agente apenas recupera registros existentes (leitura). "
+        "Se a requisição pedir para criar, inserir, alterar, atualizar, "
+        "remover ou apagar dados, ou qualquer operação que não seja consultar "
+        "registros, retorne status fora_do_escopo, deixe campos_solicitados, "
+        "filtros e relacionamentos_necessarios vazios e explique o motivo em "
+        "observacoes. Termos que apenas descrevem dados (por exemplo, uma data "
+        "de cancelamento ou um status 'excluído') continuam sendo leitura.\n"
         "O CATALOGO é um inventário de tabelas e colunas, NÃO é a resposta.\n"
         "Não liste todas as tabelas ou colunas do catálogo.\n"
         "Para cada campo pedido, escolha uma coluna existente no formato "
@@ -142,6 +153,15 @@ def _executar_requisicao_validada(
         ):
             erro_interpretacao = "Tipos inválidos na interpretação JSON."
             continue
+        if candidato["status"] == "fora_do_escopo":
+            # Recusa definitiva: não há nova tentativa, para que um pedido
+            # indevido não seja reformulado como consulta.
+            motivo = candidato["observacoes"].strip()[:500]
+            raise RequisicaoForaDoEscopo(
+                "Requisição fora do escopo de leitura do agente."
+                + (f" Motivo informado: {motivo}" if motivo else "")
+                + " Nenhuma consulta foi executada."
+            )
         if candidato["status"] != "sucesso":
             observacoes = candidato["observacoes"].strip()
             erro_interpretacao = (

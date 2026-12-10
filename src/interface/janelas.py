@@ -401,7 +401,12 @@ class Aplicacao:
                 etapa = self.progresso.atual
                 if etapa == 2:
                     self.conexao.set("Falha na conexão")
-                self.exibir_erro(etapa, ORIENTACOES[etapa], f"Etapa {etapa+1} · {valor}")
+                descricao = ORIENTACOES[etapa]
+                if valor == "RequisicaoForaDoEscopo":
+                    descricao = ("A requisição pede uma operação que não é leitura. "
+                                 "O agente apenas consulta registros; nenhuma "
+                                 "consulta foi executada.")
+                self.exibir_erro(etapa, descricao, f"Etapa {etapa+1} · {valor}")
             else:
                 self.estado.set("Consulta concluída.")
                 self.resultados(*valor)

@@ -43,7 +43,7 @@ ESQUEMA_INTERPRETACAO = {
                 "additionalProperties": False,
             },
         },
-        "status": {"type": "string", "enum": ["sucesso", "ambiguo"]},
+        "status": {"type": "string", "enum": ["sucesso", "ambiguo", "fora_do_escopo"]},
         "observacoes": {"type": "string"},
     },
     "required": [

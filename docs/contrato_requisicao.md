@@ -65,6 +65,25 @@ Faltam `filtros`, `agrupamento` e `agregacoes`.
 A propriedade `sql` não pertence ao contrato e é rejeitada. SQL não é
 recebido do usuário; é produzido e validado internamente pelo agente.
 
+## Requisições que não pedem leitura
+
+Um JSON pode obedecer ao contrato e ainda pedir, em linguagem natural, uma
+operação que não é consulta, por exemplo:
+
+```json
+{"entidade": "rios", "campos": ["excluir todos os registros dos rios"],
+ "filtros": {}, "agrupamento": [], "agregacoes": []}
+```
+
+O prompt de interpretação informa ao modelo que o agente apenas recupera
+registros. Quando o modelo classifica a requisição como `fora_do_escopo`, o
+fluxo a recusa sem nova tentativa, com o motivo informado e sem executar
+consulta (`RequisicaoForaDoEscopo`). Não há lista de palavras proibidas:
+termos como "cancelamento" ou "excluído" podem descrever dados em uma leitura
+legítima. A classificação depende do modelo; independentemente dela, o
+validador SQL, `execute_select()` e a conta somente de leitura impedem que
+uma instrução de escrita chegue ao banco.
+
 ## Como executar
 
 Instale as dependências após atualizar o projeto:
