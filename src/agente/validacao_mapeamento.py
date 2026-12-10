@@ -2,6 +2,7 @@
 import re
 from collections import defaultdict
 
+from src.agente.esquema_interpretacao import OPERADORES_FILTRO
 from src.agente.relacionamentos import chaves_do_catalogo, menciona, palavras, planejar_relacoes, tabelas_mencionadas
 
 _NOME = r"[A-Za-z_]\w*"
@@ -173,7 +174,7 @@ def resolver_mapeamento(candidato: dict, requisicao: dict, estrutura: dict, *, n
         chave = filtro.get("chave_pedida")
         if not isinstance(chave, str) or chave not in pendentes:
             raise ValueError("Filtro sem correspondência única com uma chave da requisição.")
-        if filtro.get("operador") not in ("=", "!=", ">", ">=", "<", "<=", "ANO_IGUAL"):
+        if filtro.get("operador") not in OPERADORES_FILTRO:
             raise ValueError("Operador de filtro não suportado.")
         valor = filtro.get("valor")
         if type(valor) is not type(pedidos[chave]) or valor != pedidos[chave]:

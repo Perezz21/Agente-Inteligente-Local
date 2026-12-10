@@ -8,7 +8,9 @@ from typing import Any
 
 from src.agente.interpretacao import completar_interpretacao
 from src.agente.contrato_requisicao import compactar_requisicao_validada, validar_requisicao
-from src.agente.esquema_interpretacao import ESQUEMA_INTERPRETACAO, ESQUEMA_OPERACAO
+from src.agente.esquema_interpretacao import (
+    ESQUEMA_INTERPRETACAO, ESQUEMA_OPERACAO, OPERADORES_FILTRO,
+)
 from src.agente.validacao_mapeamento import resolver_mapeamento
 from src.agente.sql_generator import SQLGenerator, SQLGenerationError
 
@@ -112,6 +114,10 @@ def montar_prompt(requisicao: dict, estrutura: dict) -> str:
         "Mantenha os campos na ordem do pedido e respeite identificadores explícitos. "
         "Mapeie cada chave de filtros exatamente uma vez, preservando valor e tipo. "
         "Formato dos filtros: {chave_pedida, campo, operador, valor}. "
+        "Em operador use somente um destes valores: "
+        + ", ".join(OPERADORES_FILTRO) + ". "
+        "Para filtrar pelo ano de uma coluna de data, use ANO_IGUAL com o "
+        "ano como valor. "
         "Copie chave_pedida literalmente da requisição. Em campo escreva sempre "
         "tabela.coluna, inclusive para filtros. Se a chave pedida já nomeia "
         "uma coluna qualificada do catálogo, preserve essa referência. Se o "
