@@ -47,15 +47,25 @@ def _f(chave, campo, valor, operador="="):
 
 
 class TesteTipoDoFiltro(unittest.TestCase):
-    def test_texto_em_chave_estrangeira_numerica_e_recusado(self):
+    def test_texto_em_fk_com_destino_de_varias_colunas_de_texto_e_recusado(self):
+        # clientes tem duas colunas de texto: não há como escolher sozinho.
+        estrutura = {**ESTRUTURA, "tabelas": {**ESTRUTURA["tabelas"], "clientes": {"colunas": [
+            _c("id", "int"), _c("nome", "varchar(80)"), _c("email", "varchar(80)")]}}}
+        req = _req({"cliente": "Ana"})
+        cand = _cand([_f("cliente", "pedidos.cliente_id", "Ana")],
+                     [{"origem": "pedidos.cliente_id", "destino": "clientes.id"}])
+        with self.assertRaises(ValueError) as ctx:
+            resolver_mapeamento(cand, req, estrutura)
+        mensagem = str(ctx.exception)
+        self.assertIn("pedidos.cliente_id é numérica", mensagem)
+        self.assertIn("clientes.id", mensagem)
+
+    def test_texto_em_fk_com_destino_de_uma_coluna_de_texto_e_corrigido(self):
         req = _req({"vendedor": "Ana"})
         cand = _cand([_f("vendedor", "pedidos.vendedor_id", "Ana")],
                      [{"origem": "pedidos.vendedor_id", "destino": "vendedores.id"}])
-        with self.assertRaises(ValueError) as ctx:
-            resolver_mapeamento(cand, req, ESTRUTURA)
-        mensagem = str(ctx.exception)
-        self.assertIn("pedidos.vendedor_id é numérica", mensagem)
-        self.assertIn("vendedores.id", mensagem)
+        saida = resolver_mapeamento(cand, req, ESTRUTURA)
+        self.assertEqual(saida["filtros"][0]["campo"], "vendedores.nome")
 
     def test_texto_em_coluna_numerica_comum_e_recusado(self):
         req = _req({"total": "alto"})

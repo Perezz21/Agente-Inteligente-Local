@@ -49,6 +49,47 @@ def _colunas_compativeis(tabela, dados_tabela, valor):
     return saida
 
 
+def _filtro_de_texto_na_tabela_citada(chave, campo, valor, tabelas, chaves, nomes):
+    """Corrige texto ligado a uma chave numérica da tabela que o pedido cita.
+
+    Exemplo genérico: {"genero": "Drama"} ligado a filme_genero.genero_id,
+    chave estrangeira para genero. Só corrige quando (1) o valor é texto não
+    numérico, (2) a coluna escolhida é uma FK numérica de outra tabela, (3) a
+    chave do pedido cita a tabela de destino dessa FK, e (4) essa tabela tem
+    uma única coluna de texto. Fora disso devolve None e as regras normais
+    valem (recusa com mensagem).
+    """
+    if not isinstance(valor, str) or _parece_numero(valor) or not isinstance(campo, str):
+        return None
+    if "." not in campo:
+        return None
+    tabela, nome = campo.split(".", 1)
+    reais = {t.casefold(): t for t in tabelas}
+    dados = tabelas.get(reais.get(tabela.casefold(), ""))
+    if dados is None:
+        return None
+    tipo = next((c.get("tipo") for c in dados["colunas"] if c["nome"].casefold() == nome.casefold()), None)
+    if not isinstance(tipo, str) or not _TIPO_NUMERICO.match(tipo):
+        return None
+    citadas = tabelas_mencionadas(chave, nomes)
+    destino = None
+    if tabela.casefold() not in citadas:
+        for componentes in chaves.values():
+            for r in componentes:
+                if r["origem"].casefold() == campo.casefold():
+                    alvo = r["destino"].split(".")[0].casefold()
+                    if alvo in citadas:
+                        destino = alvo
+    if destino is None:
+        return None
+    nome_tabela = reais[destino]
+    texto = [c["nome"] for c in tabelas[nome_tabela]["colunas"]
+             if isinstance(c.get("tipo"), str) and _TIPO_TEXTO.match(c["tipo"])]
+    if len(texto) != 1:
+        return None
+    return f"{nome_tabela}.{texto[0]}"
+
+
 def _validar_tipo_do_filtro(chave, coluna, valor, operador, tabelas, chaves):
     """Recusa texto não numérico comparado com coluna numérica.
 
@@ -149,7 +190,7 @@ def resolver_mapeamento(candidato: dict, requisicao: dict, estrutura: dict, *, n
         vizinhas[a].add(b)
         vizinhas[b].add(a)
 
-    def resolver(campo: str, pedido: str, *, contagem=False, valor=None) -> str:
+    def resolver(campo: str, pedido: str, *, contagem=False, valor=None, filtro=False) -> str:
         if not isinstance(campo, str):
             raise ValueError("A coluna interpretada deve ser texto.")
         abreviado = campo.rsplit(".", 1)[-1].casefold()
@@ -199,6 +240,15 @@ def resolver_mapeamento(candidato: dict, requisicao: dict, estrutura: dict, *, n
                     raise ValueError(f"Campo ambíguo para {pedido!r}. Opções do catálogo: "
                                      + ", ".join(sorted(opcoes)))
                 opcoes = contextual
+        if (filtro and tabelas_descritas and "." in campo and len(opcoes) == 1
+                and opcoes[0].split(".")[0].casefold() not in tabelas_descritas):
+            # A chave do filtro cita uma tabela, e a coluna é de outra. Só vale
+            # se for uma FK que aponta para a tabela citada.
+            aponta = any(r["origem"].casefold() == opcoes[0].casefold()
+                         and r["destino"].split(".")[0].casefold() in tabelas_descritas
+                         for componentes in chaves_catalogo.values() for r in componentes)
+            if not aponta:
+                opcoes = []
         antes_da_escolha = list(opcoes)
         if "." in campo:
             opcoes = [c for c in opcoes if c.casefold() == campo.casefold()]
@@ -287,6 +337,7 @@ def resolver_mapeamento(candidato: dict, requisicao: dict, estrutura: dict, *, n
     pedidos = requisicao.get("filtros", {})
     pendentes = set(pedidos)
     filtros = []
+    ajustes = []
     for filtro in candidato["filtros"]:
         if not pedidos:
             raise ValueError("O modelo criou filtros que não foram solicitados.")
@@ -300,7 +351,12 @@ def resolver_mapeamento(candidato: dict, requisicao: dict, estrutura: dict, *, n
         valor = filtro.get("valor")
         if type(valor) is not type(pedidos[chave]) or valor != pedidos[chave]:
             raise ValueError(f"Valor ou tipo alterado no filtro {chave!r}.")
-        coluna = resolver(filtro.get("campo"), chave, valor=valor)
+        corrigida = _filtro_de_texto_na_tabela_citada(
+            chave, filtro.get("campo"), valor, tabelas, chaves_catalogo, nomes)
+        if corrigida is not None:
+            ajustes.append(f"Filtro {chave!r} ajustado de {filtro.get('campo')} para {corrigida}.")
+            filtro = {**filtro, "campo": corrigida}
+        coluna = resolver(filtro.get("campo"), chave, valor=valor, filtro=True)
         _validar_tipo_do_filtro(chave, coluna, valor, filtro["operador"], tabelas, chaves_catalogo)
         filtros.append({**filtro, "campo": coluna})
         necessarias.add(coluna.split(".")[0].casefold())
@@ -312,8 +368,15 @@ def resolver_mapeamento(candidato: dict, requisicao: dict, estrutura: dict, *, n
         notificar("Planejamento dos relacionamentos")
     usadas, relacoes = planejar_relacoes(necessarias, candidato["relacionamentos_necessarios"],
                                           estrutura, requisicao)
+    observacoes = candidato.get("observacoes")
+    if ajustes:
+        # Deixa registrado, na interpretação mostrada ao usuário, o que o
+        # agente corrigiu na resposta do modelo.
+        observacoes = " ".join(filter(None, [observacoes if isinstance(observacoes, str) else "",
+                                              *ajustes]))
     return {**candidato, "campos_solicitados": projecoes, "filtros": filtros,
-            "tabelas_identificadas": usadas, "relacionamentos_necessarios": relacoes}
+            "tabelas_identificadas": usadas, "relacionamentos_necessarios": relacoes,
+            "observacoes": observacoes}
 
 
 def validar_mapeamento(candidato: dict, requisicao: dict, estrutura: dict) -> str | None:

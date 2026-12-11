@@ -62,16 +62,28 @@ class TesteAtributoDaPrimeiraTabelaCitada(unittest.TestCase):
 
 
 class TesteMensagemComColunasDaTabelaCitada(unittest.TestCase):
-    def test_filtro_na_intermediaria_sugere_coluna_de_texto(self):
+    def test_filtro_na_coluna_errada_de_outra_tabela_sugere_coluna_de_texto(self):
+        # A coluna escolhida não é FK para a tabela citada: não há correção
+        # automática, e a mensagem lista as colunas de texto de genero.
         req = _req("filmes", ["título do filme"], {"genero": "Drama"})
         with self.assertRaises(ValueError) as ctx:
             resolver_mapeamento(
-                _cand(["filme.titulo"], [("genero", "filme_genero.genero_id", "Drama")]),
+                _cand(["filme.titulo"], [("genero", "filme.titulo", "Drama")]),
                 req, ESTRUTURA)
-        mensagem = str(ctx.exception)
-        sugestoes = mensagem.split("Colunas compatíveis da tabela indicada:")[1]
-        self.assertIn("genero.nome", sugestoes)
-        self.assertNotIn("genero_id", sugestoes)
+        self.assertIn("genero.nome", str(ctx.exception))
+
+    def test_texto_na_fk_da_intermediaria_vai_para_coluna_de_texto_unica(self):
+        req = _req("filmes", ["título do filme"], {"genero": "Drama"})
+        saida = resolver_mapeamento(
+            _cand(["filme.titulo"], [("genero", "filme_genero.genero_id", "Drama")],
+                  [("filme_genero.genero_id", "filme.filme_id")]),  # par inexistente: ignorado
+            req, ESTRUTURA)
+        self.assertEqual(saida["filtros"][0]["campo"], "genero.nome")
+        self.assertIn("ajustado de filme_genero.genero_id para genero.nome", saida["observacoes"])
+        self.assertEqual(
+            sorted((r["origem"], r["destino"]) for r in saida["relacionamentos_necessarios"]),
+            [("filme_genero.filme_id", "filme.filme_id"),
+             ("filme_genero.genero_id", "genero.genero_id")])
 
     def test_filtro_certo_passa_pela_intermediaria(self):
         req = _req("filmes", ["título do filme"], {"genero": "Drama"})

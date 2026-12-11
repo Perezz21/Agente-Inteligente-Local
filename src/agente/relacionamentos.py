@@ -264,16 +264,12 @@ def planejar_relacoes(necessarias: set[str], propostas: list, estrutura: dict, r
     propostas = _completar_relacoes_por_tabela(propostas, chaves)
     for par in propostas:
         declarados.add(par_colunas(par["origem"], par["destino"]))
-    inexistentes = declarados - set().union(*chaves)
-    if inexistentes:
-        citados = sorted(
-            f"{p['origem']} -> {p['destino']}" for p in propostas
-            if par_colunas(p["origem"], p["destino"]) in inexistentes
-        )
-        raise ValueError(
-            "Relacionamento inexistente no esquema: " + "; ".join(dict.fromkeys(citados))
-            + ". Use chaves estrangeiras do catálogo no formato tabela.coluna -> tabela.coluna."
-        )
+    # Um par que não é chave estrangeira do catálogo não pode ser executado.
+    # Ele é ignorado: o caminho vem do planejamento por campos e filtros, e o
+    # validador SQL só aceita os JOINs planejados.
+    existentes = set().union(*chaves)
+    propostas = [p for p in propostas if par_colunas(p["origem"], p["destino"]) in existentes]
+    declarados &= existentes
 
     termos = [*requisicao["campos"], *requisicao.get("filtros", {})]
     termos.extend(requisicao.get("agrupamento", []))
