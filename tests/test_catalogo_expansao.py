@@ -21,10 +21,16 @@ class TesteCatalogoExpandido(unittest.TestCase):
         )
 
     def test_02_sem_resultados_de_referencia_inventados(self):
-        cenarios = carregar_cenarios(EXPANSAO)
-        self.assertTrue(all(
-            c["resultado_esperado"] is None for c in cenarios
-        ))
+        # Um gabarito só pode existir se veio do gerador (src/gerar_referencias.py),
+        # que executa a consulta de referência no banco e grava também as
+        # colunas. Gabarito sem consulta de referência seria escrito à mão.
+        raw = json.loads(EXPANSAO.read_text(encoding="utf-8"))
+        for caso in raw:
+            if caso.get("resultado_esperado") is None:
+                continue
+            with self.subTest(cenario=caso["id"]):
+                self.assertIsInstance(caso.get("referencia", {}).get("consulta"), str)
+                self.assertIn("colunas_referencia", caso)
 
     def test_03_ids_sem_colisao_com_piloto(self):
         piloto = carregar_cenarios(PILOTO)
