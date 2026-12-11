@@ -197,6 +197,32 @@ def _parametrizar_valores_de_filtros(
     return arvore.sql(dialect="mysql").replace("?", "%s"), novos
 
 
+def _contagem_na_coluna_declarada(consulta: str, interpretacao: dict) -> str:
+    """Troca COUNT(*) pela contagem que a interpretação declarou.
+
+    Só age quando a interpretação tem exatamente uma contagem, como
+    COUNT(pedido.id), e a projeção tem exatamente um COUNT(*). Fora disso
+    devolve a consulta sem alteração; o resultado passa pelo validador.
+    """
+    declaradas = [c for c in interpretacao.get("campos_solicitados") or []
+                  if isinstance(c, str) and re.fullmatch(r"\s*COUNT\(\s*\w+\.\w+\s*\)\s*", c, re.I)]
+    if len(declaradas) != 1 or "*" not in consulta:
+        return consulta
+    tabela, coluna = re.search(r"\(\s*(\w+)\.(\w+)", declaradas[0]).groups()
+    try:
+        arvore = sqlglot.parse_one(consulta.strip().rstrip(";").replace("%s", "?"), read="mysql")
+    except Exception:
+        return consulta
+    if not isinstance(arvore, exp.Select):
+        return consulta
+    estrelas = [c for e in arvore.expressions for c in e.find_all(exp.Count)
+                if isinstance(c.this, exp.Star)]
+    if len(estrelas) != 1:
+        return consulta
+    estrelas[0].this.replace(exp.column(coluna, table=tabela))
+    return arvore.sql(dialect="mysql").replace("?", "%s")
+
+
 class SQLGenerationError(RuntimeError):
     """Falha com indicadores da última tentativa, sem dados nos indicadores."""
 
@@ -270,6 +296,7 @@ class SQLGenerator:
                 consulta, parametros = _parametrizar_valores_de_filtros(
                     consulta, parametros, interpretacao
                 )
+                consulta = _contagem_na_coluna_declarada(consulta, interpretacao)
 
                 etapa = "validacao_sql"
                 self._validate_query(

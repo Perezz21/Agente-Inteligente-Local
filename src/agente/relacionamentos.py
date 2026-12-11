@@ -52,6 +52,25 @@ def tabelas_mencionadas(texto, nomes, *, entidade=False):
     )}
 
 
+def primeira_tabela_citada(texto: str, candidatas) -> str | None:
+    """Tabela citada mais cedo no texto, se só uma ocupa essa posição.
+
+    Em "nome do idioma do filme", o atributo "nome" pertence à primeira tabela
+    citada depois dele (idioma); as seguintes só qualificam a anterior.
+    """
+    frase = _termos(texto)
+    posicoes = {}
+    for tabela in candidatas:
+        inicios = [i for i, _ in _ocorrencias(frase, _termos(tabela))]
+        if inicios:
+            posicoes[tabela] = min(inicios)
+    if not posicoes:
+        return None
+    menor = min(posicoes.values())
+    primeiras = [t for t, i in posicoes.items() if i == menor]
+    return primeiras[0] if len(primeiras) == 1 else None
+
+
 def _ocorrencias_papel(descricoes, papel):
     """Localiza o papel mesmo em nomes compostos gravados sem separador."""
     procurado = "".join(_termos(papel))
@@ -212,11 +231,13 @@ def _plano_com_intermediarias(inicio, necessarias, extremos, chaves, papeis, per
 
 
 def _completar_relacoes_por_tabela(propostas: list, chaves: dict) -> list:
-    """Completa uma relação escrita só com nomes de tabela ("a" -> "b").
+    """Trata uma relação escrita só com nomes de tabela ("a" -> "b").
 
-    Só completa quando existe exatamente uma chave estrangeira entre as duas
-    tabelas, porque aí não há escolha de papel a fazer. Com várias chaves, a
-    escolha é do pedido; a mensagem lista as opções no formato do catálogo.
+    Com exatamente uma chave estrangeira entre as duas tabelas, completa com
+    ela. Com várias ou nenhuma, a proposta não diz qual coluna usar e é
+    descartada: o caminho fica a cargo do planejamento por campos e filtros,
+    que já recusa caminhos ambíguos. Uma proposta do modelo sozinha nunca
+    escolhe entre duas chaves.
     """
     completas = []
     for par in propostas:
@@ -233,17 +254,6 @@ def _completar_relacoes_por_tabela(propostas: list, chaves: dict) -> list:
                 opcoes.append(componentes)
         if len(opcoes) == 1:
             completas.extend({"origem": r["origem"], "destino": r["destino"]} for r in opcoes[0])
-            continue
-        if not opcoes:
-            raise ValueError(
-                f"Relacionamento inexistente no esquema: {par['origem']} -> {par['destino']}. "
-                "Use chaves estrangeiras do catálogo no formato tabela.coluna -> tabela.coluna."
-            )
-        listadas = sorted(f"{r['origem']} -> {r['destino']}" for c in opcoes for r in c)
-        raise ValueError(
-            f"Relacionamento {par['origem']} -> {par['destino']} sem a coluna, e há mais de uma "
-            "chave estrangeira entre essas tabelas. Opções do catálogo: " + "; ".join(listadas) + "."
-        )
     return completas
 
 

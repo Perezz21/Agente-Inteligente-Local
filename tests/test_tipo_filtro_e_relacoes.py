@@ -102,21 +102,24 @@ class TesteRelacaoSemColuna(unittest.TestCase):
             [(r["origem"], r["destino"]) for r in relacoes],
             [("pedidos.vendedor_id", "vendedores.id")])
 
-    def test_lista_opcoes_quando_ha_varias_fks(self):
-        with self.assertRaises(ValueError) as ctx:
-            planejar_relacoes({"pedidos", "clientes"},
-                              [{"origem": "pedidos", "destino": "clientes"}],
-                              ESTRUTURA, _req({}, campos=("total do pedido", "nome do cliente")))
-        mensagem = str(ctx.exception)
-        self.assertIn("pedidos.cliente_id -> clientes.id", mensagem)
-        self.assertIn("pedidos.indicado_por_id -> clientes.id", mensagem)
+    def test_varias_fks_descarta_proposta_e_planejamento_decide(self):
+        # Sem coluna, a proposta não escolhe entre cliente_id e indicado_por_id.
+        # O planejamento usa a chave neutra (cliente_id), pois o pedido não cita
+        # o papel "indicado por".
+        _, relacoes = planejar_relacoes(
+            {"pedidos", "clientes"}, [{"origem": "pedidos", "destino": "clientes"}],
+            ESTRUTURA, _req({}, campos=("total do pedido", "nome do cliente")))
+        self.assertEqual([(r["origem"], r["destino"]) for r in relacoes],
+                         [("pedidos.cliente_id", "clientes.id")])
 
-    def test_tabelas_sem_fk_explicam_o_formato(self):
-        with self.assertRaises(ValueError) as ctx:
-            planejar_relacoes({"clientes", "vendedores"},
-                              [{"origem": "clientes", "destino": "vendedores"}],
-                              ESTRUTURA, self.REQ)
-        self.assertIn("tabela.coluna -> tabela.coluna", str(ctx.exception))
+    def test_tabelas_sem_fk_direta_descarta_proposta(self):
+        _, relacoes = planejar_relacoes(
+            {"pedidos", "clientes", "vendedores"},
+            [{"origem": "clientes", "destino": "vendedores"}],
+            ESTRUTURA, _req({}, campos=("total do pedido", "nome do cliente", "nome do vendedor")))
+        self.assertEqual(sorted((r["origem"], r["destino"]) for r in relacoes),
+                         [("pedidos.cliente_id", "clientes.id"),
+                          ("pedidos.vendedor_id", "vendedores.id")])
 
 
 if __name__ == "__main__":

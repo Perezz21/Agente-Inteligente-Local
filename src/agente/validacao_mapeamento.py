@@ -3,7 +3,10 @@ import re
 from collections import defaultdict
 
 from src.agente.esquema_interpretacao import OPERADORES_FILTRO
-from src.agente.relacionamentos import chaves_do_catalogo, menciona, palavras, planejar_relacoes, tabelas_mencionadas
+from src.agente.relacionamentos import (
+    chaves_do_catalogo, menciona, palavras, planejar_relacoes, primeira_tabela_citada,
+    tabelas_mencionadas,
+)
 
 _NOME = r"[A-Za-z_]\w*"
 _REFERENCIA = re.compile(rf"{_NOME}\.{_NOME}")
@@ -24,6 +27,26 @@ def _parece_numero(texto: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+_TIPO_TEXTO = re.compile(r"\s*(char|varchar|tinytext|text|mediumtext|longtext|enum|set)\b",
+                         re.IGNORECASE)
+
+
+def _colunas_compativeis(tabela, dados_tabela, valor):
+    """Colunas da tabela cujo tipo combina com o valor do filtro (ou todas)."""
+    if isinstance(valor, str) and not _parece_numero(valor):
+        padrao = _TIPO_TEXTO
+    elif isinstance(valor, (int, float)) and not isinstance(valor, bool):
+        padrao = _TIPO_NUMERICO
+    else:
+        padrao = None
+    saida = []
+    for coluna in dados_tabela["colunas"]:
+        tipo = coluna.get("tipo")
+        if padrao is None or not isinstance(tipo, str) or padrao.match(tipo):
+            saida.append(f"{tabela}.{coluna['nome']}")
+    return saida
 
 
 def _validar_tipo_do_filtro(chave, coluna, valor, operador, tabelas, chaves):
@@ -59,8 +82,18 @@ _TERMOS_ID = {"id", "identificador", "identificacao", "chave", "numero", "codigo
               "identifier", "key", "number", "code"}
 
 
-def _validar_papel_identificador(pedido, tabela, coluna, dados_tabela):
+def _e_chave_primaria(coluna, dados_tabela):
+    return any(c["nome"].casefold() == coluna and str(c.get("chave", "")).upper() == "PRI"
+               for c in dados_tabela["colunas"])
+
+
+def _validar_papel_identificador(pedido, tabela, coluna, dados_tabela, valor=None):
     termos = set(palavras(pedido)) - set(palavras(tabela))
+    # Um filtro cuja chave é só o nome da tabela e cujo valor é um inteiro
+    # (por exemplo {"pedido": 101}) aponta a chave primária dessa tabela.
+    if (not termos and isinstance(valor, int) and not isinstance(valor, bool)
+            and _e_chave_primaria(coluna, dados_tabela)):
+        return
     if coluna == "id" and not termos.intersection(_TERMOS_ID):
         raise ValueError(f"O pedido {pedido!r} não identifica a coluna {tabela}.id.")
     rotulos = termos & {"numero", "codigo", "number", "code"}
@@ -116,12 +149,13 @@ def resolver_mapeamento(candidato: dict, requisicao: dict, estrutura: dict, *, n
         vizinhas[a].add(b)
         vizinhas[b].add(a)
 
-    def resolver(campo: str, pedido: str, *, contagem=False) -> str:
+    def resolver(campo: str, pedido: str, *, contagem=False, valor=None) -> str:
         if not isinstance(campo, str):
             raise ValueError("A coluna interpretada deve ser texto.")
         abreviado = campo.rsplit(".", 1)[-1].casefold()
         opcoes = colunas.get(abreviado, [])
         chave = pedido.strip().casefold()
+        tabelas_descritas = set()
         if _REFERENCIA.fullmatch(chave):
             fisicas = colunas.get(chave.split(".")[1], [])
             if not any(c.casefold() == chave for c in fisicas):
@@ -134,6 +168,13 @@ def resolver_mapeamento(candidato: dict, requisicao: dict, estrutura: dict, *, n
         else:
             tabelas_descritas = tabelas_mencionadas(pedido, nomes)
             locais = [c for c in opcoes if c.split(".")[0].casefold() in tabelas_descritas]
+            if len(locais) > 1:
+                # O texto cita várias tabelas que têm essa coluna: o atributo
+                # pertence à primeira tabela citada depois dele.
+                primeira = primeira_tabela_citada(
+                    pedido, {c.split(".")[0].casefold() for c in locais})
+                if primeira is not None:
+                    locais = [c for c in locais if c.split(".")[0].casefold() == primeira]
             if locais:
                 if len(locais) > 1:
                     raise ValueError(f"Campo ambíguo para {pedido!r}. Opções do catálogo: "
@@ -158,8 +199,29 @@ def resolver_mapeamento(candidato: dict, requisicao: dict, estrutura: dict, *, n
                     raise ValueError(f"Campo ambíguo para {pedido!r}. Opções do catálogo: "
                                      + ", ".join(sorted(opcoes)))
                 opcoes = contextual
+        antes_da_escolha = list(opcoes)
         if "." in campo:
             opcoes = [c for c in opcoes if c.casefold() == campo.casefold()]
+        if not opcoes and "." in campo and tabelas_descritas:
+            # O pedido cita uma tabela e o modelo escolheu coluna de outra.
+            # Mostre colunas da tabela citada com tipo compatível com o valor.
+            sugestoes = []
+            for tabela_citada in sorted(tabelas_descritas):
+                nome_real = next((t for t in tabelas if t.casefold() == tabela_citada), None)
+                if nome_real is not None:
+                    sugestoes += _colunas_compativeis(nome_real, tabelas[nome_real], valor)
+            if sugestoes:
+                raise ValueError(
+                    f"O pedido {pedido!r} indica a tabela "
+                    f"{', '.join(sorted(tabelas_descritas))}, mas a coluna escolhida foi "
+                    f"{campo!r}. Colunas compatíveis da tabela indicada: "
+                    + ", ".join(sugestoes) + ". As relações necessárias são montadas a partir dela."
+                )
+        if not opcoes and antes_da_escolha:
+            raise ValueError(
+                f"A coluna {campo!r} não corresponde ao contexto de {pedido!r}. "
+                f"Opções do catálogo: {', '.join(sorted(antes_da_escolha))}."
+            )
         if len(opcoes) != 1:
             alternativas = ", ".join(sorted(opcoes)) or "nenhuma coluna compatível"
             raise ValueError(f"Confira {pedido!r} e a coluna {campo!r}. Opções: {alternativas}.")
@@ -168,7 +230,7 @@ def resolver_mapeamento(candidato: dict, requisicao: dict, estrutura: dict, *, n
             return resolvida
         tabela = resolvida.split(".")[0]
         if not _REFERENCIA.fullmatch(chave) and chave != abreviado:
-            _validar_papel_identificador(pedido, tabela, abreviado, tabelas[tabela])
+            _validar_papel_identificador(pedido, tabela, abreviado, tabelas[tabela], valor)
         if not _REFERENCIA.fullmatch(chave) and not menciona(pedido, abreviado):
             alternativas = [f"{tabela}.{c['nome']}" for c in tabelas[tabela]["colunas"]
                             if c["nome"].casefold() != abreviado and menciona(pedido, c["nome"])]
@@ -238,7 +300,7 @@ def resolver_mapeamento(candidato: dict, requisicao: dict, estrutura: dict, *, n
         valor = filtro.get("valor")
         if type(valor) is not type(pedidos[chave]) or valor != pedidos[chave]:
             raise ValueError(f"Valor ou tipo alterado no filtro {chave!r}.")
-        coluna = resolver(filtro.get("campo"), chave)
+        coluna = resolver(filtro.get("campo"), chave, valor=valor)
         _validar_tipo_do_filtro(chave, coluna, valor, filtro["operador"], tabelas, chaves_catalogo)
         filtros.append({**filtro, "campo": coluna})
         necessarias.add(coluna.split(".")[0].casefold())
